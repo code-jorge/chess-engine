@@ -1,0 +1,24 @@
+{
+  "name": "jorge-ajedrez",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "netlify dev",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@netlify/neon": "^0.1.0",
+    "chess.js": "^0.13.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "stockfish": "^11.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "netlify-cli": "^17.37.2",
+    "vite": "^5.4.10"
+  }
+}
