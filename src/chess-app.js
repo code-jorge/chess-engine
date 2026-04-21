@@ -473,11 +473,26 @@ export function setupChessApp() {
   function enterPreview(idx) {
     const sans = chess.history();
     const clamped = Math.max(0, Math.min(sans.length, idx));
+
+    // Stepping onto the latest move means we're back to live play — skip
+    // the preview-at-end limbo. Play the move sound only when we're
+    // actually stepping (i.e. leaving preview), not when a click on the
+    // current move lands on the already-live state.
+    if (clamped >= sans.length) {
+      if (isPreviewing() && clamped > 0) {
+        const verb = chess.history({ verbose: true });
+        const last = verb[clamped - 1];
+        const isCap = !!(last.captured || (last.flags && last.flags.indexOf('e') !== -1));
+        playMoveSound(isCap);
+      }
+      exitPreview();
+      return;
+    }
+
     const replay = new Chess();
     for (let i = 0; i < clamped; i++) replay.move(sans[i]);
     previewChess = replay;
     previewIdx = clamped;
-    // Sound for the move we just stepped into (if any).
     const verb = replay.history({ verbose: true });
     if (verb.length) {
       const last = verb[verb.length - 1];
@@ -494,8 +509,6 @@ export function setupChessApp() {
   }
   function previewNext() {
     if (previewIdx === null) return;
-    const total = chess.history().length;
-    if (previewIdx >= total) { exitPreview(); return; }
     enterPreview(previewIdx + 1);
   }
   function previewPrev() {
