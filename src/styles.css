@@ -460,6 +460,11 @@ body {
   color: var(--muted);
   font-weight: 400;
 }
+.review-cell .score.na {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
 .review-cell .score.s-best    { background: #4caf50; }
 .review-cell .score.s-good    { background: #8bc34a; }
 .review-cell .score.s-ok      { background: #cddc39; color: #222; }

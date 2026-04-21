@@ -1063,7 +1063,9 @@ export function setupChessApp() {
   let analysisReady = false;
   let reviewRunToken = 0;
   const MATE_CP = 100000;
-  const ANALYSIS_MOVETIME_MS = 400;
+  const ANALYSIS_DEPTH = 14;
+  const ANALYSIS_MULTIPV = 3;
+  const MAX_CP_LOSS = 1500;
 
   function initAnalysisEngine() {
     if (analysisEngine || analysisReady === 'failed') return;
@@ -1083,6 +1085,9 @@ export function setupChessApp() {
       const line = typeof ev.data === 'string' ? ev.data : '';
       if (line === 'uciok') {
         uciOk = true;
+        // Analysis engine must always play at full strength — no Elo caps.
+        analysisEngine.postMessage('setoption name UCI_LimitStrength value false');
+        analysisEngine.postMessage('setoption name Skill Level value 20');
         analysisEngine.postMessage('isready');
       } else if (line === 'readyok' && uciOk) {
         analysisReady = true;
@@ -1105,43 +1110,69 @@ export function setupChessApp() {
     });
   }
 
-  function evalPosition(fen, movetimeMs) {
+  // Run Stockfish on a position at consistent depth with MultiPV and return
+  // the top-N PVs ordered by multipv slot, each with its best-depth score
+  // and the first move in UCI form.
+  function analyzeMultiPv(fen, depth, multiPv) {
     return new Promise((resolve) => {
-      if (!analysisEngine) return resolve(null);
-      let lastCp = null;
-      let lastMate = null;
+      if (!analysisEngine) return resolve({ pvLines: [] });
+      const pvByIdx = {}; // { [multipv]: { depth, cp, mate, move } }
       const handler = (ev) => {
         const line = typeof ev.data === 'string' ? ev.data : '';
         if (!line) return;
-        const m = /score (cp|mate) (-?\d+)/.exec(line);
-        if (m) {
-          if (m[1] === 'cp') { lastCp = parseInt(m[2], 10); lastMate = null; }
-          else { lastMate = parseInt(m[2], 10); lastCp = null; }
-        }
-        if (line.indexOf('bestmove') === 0) {
+        if (line.indexOf('info ') === 0 && line.indexOf(' pv ') !== -1) {
+          // Skip provisional bounds — they can lag real eval by a lot.
+          if (line.indexOf('lowerbound') !== -1 || line.indexOf('upperbound') !== -1) return;
+          const depthMatch = /\bdepth (\d+)/.exec(line);
+          const mpvMatch = /\bmultipv (\d+)/.exec(line);
+          const scoreMatch = /\bscore (cp|mate) (-?\d+)/.exec(line);
+          const pvMatch = /\bpv\s+(\S+)/.exec(line);
+          if (!depthMatch || !mpvMatch || !scoreMatch || !pvMatch) return;
+          const d = parseInt(depthMatch[1], 10);
+          const idx = parseInt(mpvMatch[1], 10);
+          const entry = {
+            depth: d,
+            cp: scoreMatch[1] === 'cp' ? parseInt(scoreMatch[2], 10) : null,
+            mate: scoreMatch[1] === 'mate' ? parseInt(scoreMatch[2], 10) : null,
+            move: pvMatch[1],
+          };
+          const prev = pvByIdx[idx];
+          if (!prev || prev.depth <= d) pvByIdx[idx] = entry;
+        } else if (line.indexOf('bestmove') === 0) {
           analysisEngine.removeEventListener('message', handler);
-          resolve({ cp: lastCp, mate: lastMate });
+          const pvLines = [];
+          for (let i = 1; i <= multiPv; i++) {
+            if (pvByIdx[i]) pvLines.push(pvByIdx[i]);
+          }
+          resolve({ pvLines });
         }
       };
       analysisEngine.addEventListener('message', handler);
+      analysisEngine.postMessage('setoption name MultiPV value ' + multiPv);
       analysisEngine.postMessage('position fen ' + fen);
-      analysisEngine.postMessage('go movetime ' + movetimeMs);
+      analysisEngine.postMessage('go depth ' + depth);
     });
   }
 
-  function evalToCp(result) {
-    if (!result) return 0;
-    if (result.mate !== null && result.mate !== undefined) {
-      return result.mate > 0 ? MATE_CP : -MATE_CP;
+  // Collapse a PV (with cp or mate) to a single centipawn value from the
+  // side-to-move's perspective at that PV's position.
+  function pvCp(pv) {
+    if (!pv) return 0;
+    if (pv.mate !== null && pv.mate !== undefined) {
+      return pv.mate > 0 ? MATE_CP : -MATE_CP;
     }
-    return result.cp || 0;
+    return pv.cp || 0;
   }
 
-  // Map centipawn loss (from the mover's perspective) to a 0.0–5.0 score.
-  // Exponential decay — 0 cp loss is 5.0, each ~100 cp halves the remaining score.
-  function cpLossToScore(cpLoss) {
-    const loss = Math.max(0, cpLoss);
-    const score = 5 * Math.exp(-loss / 150);
+  // Convert (rank within best-N, capped cp loss) to a 0.0–5.0 score.
+  //   rank 1 = engine's top choice → always 5.0.
+  //   otherwise decay 4.8 * exp(-cpLoss / 300), so 50 cp ≈ 4.1, 100 ≈ 3.4,
+  //   200 ≈ 2.5, 500 ≈ 0.9. Capped at MAX_CP_LOSS so one blunder doesn't
+  //   drag the curve into underflow territory.
+  function computeScore(rank, cpLoss) {
+    if (rank === 1) return 5.0;
+    const capped = Math.min(MAX_CP_LOSS, Math.max(0, cpLoss));
+    const score = 4.8 * Math.exp(-capped / 300);
     return Math.max(0, Math.min(5, score));
   }
 
@@ -1232,24 +1263,72 @@ export function setupChessApp() {
 
     analysisEngine.postMessage('ucinewgame');
 
-    const scores = [];
+    // Only analyze the human's moves.
+    const humanIndices = [];
     for (let i = 0; i < sans.length; i++) {
-      if (myToken !== reviewRunToken) return;
-      reviewStatus.textContent = 'Analyzing move ' + (i + 1) + ' of ' + sans.length + '…';
+      const mv = moveLog[i];
+      const color = mv ? mv.color : (i % 2 === 0 ? 'w' : 'b');
+      if (color === humanColor) humanIndices.push(i);
+    }
 
-      const bestResult = await evalPosition(fens[i], ANALYSIS_MOVETIME_MS);
-      if (myToken !== reviewRunToken) return;
-      const afterResult = await evalPosition(fens[i + 1], ANALYSIS_MOVETIME_MS);
-      if (myToken !== reviewRunToken) return;
+    // Engine moves: render a muted dash so the list reads as the full game.
+    for (let i = 0; i < sans.length; i++) {
+      const mv = moveLog[i];
+      const color = mv ? mv.color : (i % 2 === 0 ? 'w' : 'b');
+      if (color === humanColor) continue;
+      const el = rowEls[i];
+      if (!el) continue;
+      el.textContent = '·';
+      el.classList.remove('pending');
+      el.classList.add('na');
+    }
 
-      const bestCp = evalToCp(bestResult);
-      const afterOppCp = evalToCp(afterResult);
-      const cpLoss = Math.max(0, bestCp + afterOppCp);
-      const score = cpLossToScore(cpLoss);
-      scores.push({ color: i % 2 === 0 ? 'w' : 'b', score, cpLoss });
+    const humanScores = [];
+    for (let k = 0; k < humanIndices.length; k++) {
+      const i = humanIndices[k];
+      if (myToken !== reviewRunToken) return;
+      reviewStatus.textContent = 'Analyzing your move ' + (k + 1) + ' of ' + humanIndices.length + '…';
+
+      const before = await analyzeMultiPv(fens[i], ANALYSIS_DEPTH, ANALYSIS_MULTIPV);
+      if (myToken !== reviewRunToken) return;
+      const bestPv = before.pvLines[0];
+      if (!bestPv) continue; // engine gave no info, skip
+
+      const playedUci = moveLog[i]
+        ? (moveLog[i].from + moveLog[i].to + (moveLog[i].promotion || ''))
+        : null;
+      const bestCp = pvCp(bestPv);
+
+      // Find rank of the played move within the returned PVs.
+      let rank = null;
+      let playedCp = null;
+      if (playedUci) {
+        for (let j = 0; j < before.pvLines.length; j++) {
+          if (before.pvLines[j].move === playedUci) {
+            rank = j + 1;
+            playedCp = pvCp(before.pvLines[j]);
+            break;
+          }
+        }
+      }
+
+      // Not in top-N — evaluate the post-move position to get a fair cp.
+      if (rank === null) {
+        const after = await analyzeMultiPv(fens[i + 1], ANALYSIS_DEPTH, 1);
+        if (myToken !== reviewRunToken) return;
+        const afterPv = after.pvLines[0];
+        const afterOppCp = pvCp(afterPv);
+        playedCp = -afterOppCp; // flip to mover's POV
+        rank = ANALYSIS_MULTIPV + 1;
+      }
+
+      const cpLoss = Math.max(0, bestCp - playedCp);
+      const score = computeScore(rank, cpLoss);
+      humanScores.push(score);
       if (moveLog[i]) {
         moveLog[i].cpLoss = cpLoss;
         moveLog[i].score = score;
+        moveLog[i].rank = rank;
       }
 
       const el = rowEls[i];
@@ -1257,20 +1336,17 @@ export function setupChessApp() {
         el.textContent = score.toFixed(1);
         el.classList.remove('pending');
         el.classList.add(scoreClass(score));
-        el.title = 'cp loss: ' + Math.round(cpLoss);
+        el.title = 'rank ' + rank + ' · cp loss ' + Math.round(cpLoss);
       }
     }
 
     if (myToken !== reviewRunToken) return;
 
     const avg = (arr) => arr.length ? (arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
-    const whiteScores = scores.filter(s => s.color === 'w').map(s => s.score);
-    const blackScores = scores.filter(s => s.color === 'b').map(s => s.score);
-    const youAvg = (humanColor === 'w' ? avg(whiteScores) : avg(blackScores)).toFixed(2);
-    const oppAvg = (humanColor === 'w' ? avg(blackScores) : avg(whiteScores)).toFixed(2);
-
     reviewStatus.textContent = 'Analysis complete.';
-    reviewSummary.textContent = 'Average — you: ' + youAvg + ' / 5.00   ·   engine: ' + oppAvg + ' / 5.00';
+    reviewSummary.textContent = humanScores.length
+      ? 'Your average: ' + avg(humanScores).toFixed(2) + ' / 5.00 (' + humanScores.length + ' moves)'
+      : 'No moves to score.';
     reviewSummary.classList.remove('hidden');
 
     persistAnalysis();
@@ -1307,12 +1383,21 @@ export function setupChessApp() {
       const m = moves[i];
       const el = rowEls[i];
       if (!el) continue;
-      if (m && m.score != null) {
+      const isHumanMove = m && m.color === game.human_color;
+      if (!isHumanMove) {
+        el.textContent = '·';
+        el.classList.remove('pending');
+        el.classList.add('na');
+        continue;
+      }
+      if (m.score != null) {
         const score = Number(m.score);
         el.textContent = score.toFixed(1);
         el.classList.remove('pending');
         el.classList.add(scoreClass(score));
-        const parts = ['cp loss: ' + Math.round(Number(m.cpLoss) || 0)];
+        const parts = [];
+        if (m.rank != null) parts.push('rank ' + m.rank);
+        parts.push('cp loss ' + Math.round(Number(m.cpLoss) || 0));
         if (m.timeMs != null) parts.push((Number(m.timeMs) / 1000).toFixed(1) + 's');
         el.title = parts.join(' · ');
       } else {
@@ -1323,10 +1408,12 @@ export function setupChessApp() {
 
     if (hasScores) {
       const avg = (a) => (a.length ? a.reduce((s, v) => s + Number(v), 0) / a.length : 0);
-      const hm = moves.filter((m) => m.color === game.human_color && m.score != null).map((m) => Number(m.score));
-      const em = moves.filter((m) => m.color !== game.human_color && m.score != null).map((m) => Number(m.score));
-      reviewSummary.textContent =
-        'Average — you: ' + avg(hm).toFixed(2) + ' / 5.00   ·   engine: ' + avg(em).toFixed(2) + ' / 5.00';
+      const hm = moves
+        .filter((m) => m.color === game.human_color && m.score != null)
+        .map((m) => Number(m.score));
+      reviewSummary.textContent = hm.length
+        ? 'Your average: ' + avg(hm).toFixed(2) + ' / 5.00 (' + hm.length + ' moves)'
+        : 'No scored moves.';
       reviewSummary.classList.remove('hidden');
     }
   }
