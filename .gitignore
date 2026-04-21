@@ -17,6 +17,7 @@ pnpm-debug.log*
 !.vscode/extensions.json
 .claude/
 .netlify/
+public/stockfish/
 *.suo
 *.ntvs*
 *.njsproj

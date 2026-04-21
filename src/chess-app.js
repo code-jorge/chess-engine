@@ -2,6 +2,10 @@ import { Chess } from 'chess.js';
 import { saveGame, updateGameAnalysis, fetchGame } from './api.js';
 import { setupHistory } from './history-ui.js';
 
+// Served from /public/stockfish by Vite. The .wasm sibling must live at the
+// same path so the worker's emscripten loader can find it relative to itself.
+const STOCKFISH_URL = '/stockfish/stockfish.js';
+
 export function setupChessApp() {
   'use strict';
 
@@ -179,7 +183,7 @@ export function setupChessApp() {
 
   function initEngine() {
     try {
-      engine = new Worker(new URL('stockfish/stockfish.js', import.meta.url));
+      engine = new Worker(STOCKFISH_URL);
     } catch (err) {
       console.warn('Engine init failed, using fallback', err);
       engineFailed = true;
@@ -942,7 +946,7 @@ export function setupChessApp() {
   function initAnalysisEngine() {
     if (analysisEngine || analysisReady === 'failed') return;
     try {
-      analysisEngine = new Worker(new URL('stockfish/stockfish.js', import.meta.url));
+      analysisEngine = new Worker(STOCKFISH_URL);
     } catch (err) {
       console.warn('Analysis engine init failed', err);
       analysisReady = 'failed';
