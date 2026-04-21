@@ -315,6 +315,80 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+
+.pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pane.hidden { display: none; }
+.pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  gap: 8px;
+}
+.pane-header h3 {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.pane-back {
+  background: transparent !important;
+  border: 1px solid var(--border) !important;
+  color: var(--muted) !important;
+  font-size: 0.75rem !important;
+  padding: 4px 8px !important;
+  min-height: 26px !important;
+  border-radius: 6px !important;
+}
+.pane-back:hover {
+  color: var(--text) !important;
+  background: var(--panel-2) !important;
+}
+
+.preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(74, 144, 226, 0.15);
+  border: 1px solid rgba(74, 144, 226, 0.5);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.preview-banner.hidden { display: none; }
+.preview-banner .preview-label { font-variant-numeric: tabular-nums; }
+.preview-banner button {
+  background: var(--accent) !important;
+  color: #fff !important;
+  border: none !important;
+  padding: 4px 10px !important;
+  min-height: 26px !important;
+  font-size: 0.78rem !important;
+  border-radius: 6px !important;
+}
+.preview-banner button:hover { background: #5a9ef2 !important; }
+
+.history .move { cursor: pointer; transition: background 0.1s; }
+.history .move:empty { cursor: default; }
+.history .move:hover:not(:empty) { background: var(--panel-2); }
+.history .move.active {
+  background: rgba(74, 144, 226, 0.3);
+  outline: 1px solid var(--accent);
+}
+
+.review-list .review-cell { cursor: pointer; }
+.review-list .review-cell.active {
+  outline: 1px solid var(--accent);
+  background: rgba(74, 144, 226, 0.18);
+}
 .history {
   flex: 1;
   max-height: 220px;

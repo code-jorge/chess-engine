@@ -110,11 +110,19 @@ export function setupChessApp() {
   let resigned = false;
   let voiceMode = false;
 
+  // Move-preview (rewind/forward) state. `previewIdx` is the number of moves
+  // applied from start; null means live game. `previewChess` is a parallel
+  // Chess instance at that state.
+  let previewIdx = null;
+  let previewChess = null;
+
   const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 
   function isGameOver() {
     return resigned || chess.game_over();
   }
+  function isPreviewing() { return previewIdx !== null; }
+  function viewChess() { return previewChess || chess; }
 
   let dragState = null;
   function eatNextClick() {
@@ -193,6 +201,15 @@ export function setupChessApp() {
   const capturedBottomPieces = document.getElementById('captured-bottom-pieces');
   const materialAdvTop = document.getElementById('material-adv-top');
   const materialAdvBottom = document.getElementById('material-adv-bottom');
+  const movesPaneEl = document.getElementById('moves-pane');
+  const reviewPaneEl = document.getElementById('review-pane');
+  const reviewStatusPaneEl = document.getElementById('review-status-pane');
+  const reviewListPaneEl = document.getElementById('review-list-pane');
+  const reviewSummaryPaneEl = document.getElementById('review-summary-pane');
+  const reviewBackBtn = document.getElementById('review-back');
+  const previewBanner = document.getElementById('preview-banner');
+  const previewPosEl = document.getElementById('preview-pos');
+  const previewResumeBtn = document.getElementById('preview-resume');
 
   function initEngine() {
     try {
@@ -311,19 +328,30 @@ export function setupChessApp() {
   }
 
   function render() {
+    const view = viewChess();
     boardEl.innerHTML = '';
     const files = ['a','b','c','d','e','f','g','h'];
     const ranks = [8,7,6,5,4,3,2,1];
     const fileOrder = orientation === 'w' ? files : files.slice().reverse();
     const rankOrder = orientation === 'w' ? ranks : ranks.slice().reverse();
 
-    const checkSquare = chess.in_check() ? findKing(chess.turn()) : null;
+    const checkSquare = view.in_check() ? findKing(view, view.turn()) : null;
     let legalTargets = [];
     let captureTargets = [];
-    if (selectedSquare) {
+    // In preview mode, hide selection affordances — it's a view-only board.
+    if (selectedSquare && !isPreviewing()) {
       const verb = chess.moves({ square: selectedSquare, verbose: true });
       legalTargets = verb.map(m => m.to);
       captureTargets = verb.filter(m => m.captured || m.flags.indexOf('e') !== -1).map(m => m.to);
+    }
+
+    // Resolve the "last move" highlight from whichever timeline we're showing.
+    let highlightLast = lastMove;
+    if (isPreviewing()) {
+      const verb = view.history({ verbose: true });
+      highlightLast = verb.length
+        ? { from: verb[verb.length - 1].from, to: verb[verb.length - 1].to }
+        : null;
     }
 
     for (let r = 0; r < 8; r++) {
@@ -335,8 +363,8 @@ export function setupChessApp() {
         const div = document.createElement('div');
         div.className = 'square ' + (isLight ? 'light' : 'dark');
         div.dataset.square = sq;
-        if (sq === selectedSquare) div.classList.add('selected');
-        if (lastMove && (sq === lastMove.from || sq === lastMove.to)) div.classList.add('lastmove');
+        if (!isPreviewing() && sq === selectedSquare) div.classList.add('selected');
+        if (highlightLast && (sq === highlightLast.from || sq === highlightLast.to)) div.classList.add('lastmove');
         if (sq === checkSquare) div.classList.add('check');
         if (legalTargets.indexOf(sq) !== -1) {
           if (captureTargets.indexOf(sq) !== -1) div.classList.add('capture-target');
@@ -356,7 +384,7 @@ export function setupChessApp() {
           div.appendChild(lbl);
         }
 
-        const piece = chess.get(sq);
+        const piece = view.get(sq);
         if (piece) {
           const span = document.createElement('span');
           span.className = 'piece ' + (piece.color === 'w' ? 'white' : 'black');
@@ -370,14 +398,16 @@ export function setupChessApp() {
     updateStatus();
     renderHistory();
     renderCaptured();
-    surrenderBtn.disabled = isGameOver() || chess.history().length === 0;
+    renderPreviewBanner();
+    renderReviewActive();
+    surrenderBtn.disabled = isGameOver() || chess.history().length === 0 || isPreviewing();
   }
 
   // Captures + material balance derived from move history.
   // capturedBy.w = pieces white has taken (black pieces); capturedBy.b = white pieces taken by black.
   function collectCaptures() {
     const capturedBy = { w: [], b: [] };
-    const hist = chess.history({ verbose: true });
+    const hist = viewChess().history({ verbose: true });
     for (const mv of hist) {
       if (mv.captured) capturedBy[mv.color].push(mv.captured);
     }
@@ -426,8 +456,8 @@ export function setupChessApp() {
     materialAdvTop.classList.toggle('shown', topDiff > 0);
   }
 
-  function findKing(color) {
-    const board = chess.board();
+  function findKing(ch, color) {
+    const board = ch.board();
     for (let r = 0; r < 8; r++) {
       for (let f = 0; f < 8; f++) {
         const p = board[r][f];
@@ -439,7 +469,45 @@ export function setupChessApp() {
     return null;
   }
 
+  // ---------- PREVIEW (rewind / step forward) ----------
+  function enterPreview(idx) {
+    const sans = chess.history();
+    const clamped = Math.max(0, Math.min(sans.length, idx));
+    const replay = new Chess();
+    for (let i = 0; i < clamped; i++) replay.move(sans[i]);
+    previewChess = replay;
+    previewIdx = clamped;
+    // Sound for the move we just stepped into (if any).
+    const verb = replay.history({ verbose: true });
+    if (verb.length) {
+      const last = verb[verb.length - 1];
+      const isCap = !!(last.captured || (last.flags && last.flags.indexOf('e') !== -1));
+      playMoveSound(isCap);
+    }
+    render();
+  }
+  function exitPreview() {
+    previewIdx = null;
+    previewChess = null;
+    selectedSquare = null;
+    render();
+  }
+  function previewNext() {
+    if (previewIdx === null) return;
+    const total = chess.history().length;
+    if (previewIdx >= total) { exitPreview(); return; }
+    enterPreview(previewIdx + 1);
+  }
+  function previewPrev() {
+    const total = chess.history().length;
+    if (total === 0) return;
+    if (previewIdx === null) { enterPreview(total - 1); return; }
+    if (previewIdx === 0) return;
+    enterPreview(previewIdx - 1);
+  }
+
   function onSquareClick(sq) {
+    if (isPreviewing()) return;
     if (pendingPromotion) return;
     if (thinking) return;
     if (chess.turn() !== humanColor) return;
@@ -467,6 +535,7 @@ export function setupChessApp() {
   }
 
   function onBoardPointerDown(e) {
+    if (isPreviewing()) return;
     if (pendingPromotion || thinking || chess.game_over()) return;
     if (chess.turn() !== humanColor) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -694,25 +763,28 @@ export function setupChessApp() {
   }
   function updateStatus() {
     if (statusEl.classList.contains('error')) return;
-    if (resigned) {
+    const view = viewChess();
+    // In preview, show the status of the previewed position (no checkmate/
+    // resign banners unless they actually apply at that FEN).
+    if (!isPreviewing() && resigned) {
       statusEl.textContent = 'Resigned — ' + (humanColor === 'w' ? 'Black' : 'White') + ' wins';
       return;
     }
-    if (chess.in_checkmate()) {
-      statusEl.textContent = 'Checkmate — ' + (chess.turn() === 'w' ? 'Black' : 'White') + ' wins';
-    } else if (chess.in_stalemate()) {
+    if (view.in_checkmate()) {
+      statusEl.textContent = 'Checkmate — ' + (view.turn() === 'w' ? 'Black' : 'White') + ' wins';
+    } else if (view.in_stalemate()) {
       statusEl.textContent = 'Stalemate';
-    } else if (chess.in_threefold_repetition()) {
+    } else if (view.in_threefold_repetition()) {
       statusEl.textContent = 'Draw (repetition)';
-    } else if (chess.insufficient_material()) {
+    } else if (view.insufficient_material()) {
       statusEl.textContent = 'Draw (insufficient material)';
-    } else if (chess.in_draw()) {
+    } else if (view.in_draw()) {
       statusEl.textContent = 'Draw (50-move rule)';
     } else {
-      const who = chess.turn() === 'w' ? 'White' : 'Black';
+      const who = view.turn() === 'w' ? 'White' : 'Black';
       let txt = who + ' to move';
-      if (chess.in_check()) txt += ' — check';
-      if (thinking) txt += ' — thinking…';
+      if (view.in_check()) txt += ' — check';
+      if (!isPreviewing() && thinking) txt += ' — thinking…';
       statusEl.textContent = txt;
     }
   }
@@ -722,18 +794,55 @@ export function setupChessApp() {
     for (let i = 0; i < h.length; i += 2) {
       const num = document.createElement('div');
       num.className = 'num';
-      num.textContent = (i/2 + 1) + '.';
-      const w = document.createElement('div');
-      w.className = 'move';
-      w.textContent = h[i] || '';
-      const b = document.createElement('div');
-      b.className = 'move';
-      b.textContent = h[i+1] || '';
+      num.textContent = (i / 2 + 1) + '.';
       historyEl.appendChild(num);
-      historyEl.appendChild(w);
-      historyEl.appendChild(b);
+
+      const wCell = document.createElement('div');
+      wCell.className = 'move';
+      wCell.textContent = h[i] || '';
+      if (h[i]) {
+        const idx = i + 1;
+        wCell.dataset.idx = String(idx);
+        if (previewIdx === idx) wCell.classList.add('active');
+        wCell.addEventListener('click', () => enterPreview(idx));
+      }
+      historyEl.appendChild(wCell);
+
+      const bCell = document.createElement('div');
+      bCell.className = 'move';
+      bCell.textContent = h[i + 1] || '';
+      if (h[i + 1]) {
+        const idx = i + 2;
+        bCell.dataset.idx = String(idx);
+        if (previewIdx === idx) bCell.classList.add('active');
+        bCell.addEventListener('click', () => enterPreview(idx));
+      }
+      historyEl.appendChild(bCell);
     }
-    historyEl.scrollTop = historyEl.scrollHeight;
+    if (previewIdx === null) {
+      historyEl.scrollTop = historyEl.scrollHeight;
+    }
+  }
+
+  function renderPreviewBanner() {
+    if (!isPreviewing()) {
+      previewBanner.classList.add('hidden');
+      return;
+    }
+    previewBanner.classList.remove('hidden');
+    previewPosEl.textContent = previewIdx + ' / ' + chess.history().length;
+  }
+
+  // Highlight the active move in whichever review list is rendered.
+  function renderReviewActive() {
+    const containers = [reviewListPaneEl, reviewList].filter(Boolean);
+    for (const c of containers) {
+      const cells = c.querySelectorAll('.review-cell[data-idx]');
+      cells.forEach((cell) => {
+        const idx = Number(cell.dataset.idx);
+        cell.classList.toggle('active', previewIdx !== null && idx === previewIdx);
+      });
+    }
   }
 
   function showGameOver() {
@@ -855,6 +964,7 @@ export function setupChessApp() {
       }
     };
     recognition.onresult = (event) => {
+      if (isPreviewing()) return;
       const lang = LANGUAGES[currentLang] || LANGUAGES['en-US'];
       const alts = [];
       for (let i = 0; i < event.results[0].length; i++) alts.push(event.results[0][i].transcript);
@@ -1033,7 +1143,7 @@ export function setupChessApp() {
   });
 
   document.getElementById('undo').addEventListener('click', () => {
-    if (thinking) return;
+    if (isPreviewing() || thinking) return;
     const h = chess.history();
     if (!h.length) return;
     chess.undo();
@@ -1067,6 +1177,9 @@ export function setupChessApp() {
     saveInFlight = null;
     gameStartTs = Date.now();
     moveStartTs = Date.now();
+    previewIdx = null;
+    previewChess = null;
+    showMovesPane();
     statusEl.classList.remove('error');
     gameoverModal.classList.remove('show');
     promoteModal.classList.remove('show');
@@ -1254,31 +1367,38 @@ export function setupChessApp() {
     return 's-blunder';
   }
 
-  function buildReviewRows(sans) {
-    reviewList.innerHTML = '';
+  function buildReviewRows(sans, container, { clickable } = {}) {
+    container.innerHTML = '';
     const rowEls = [];
     for (let i = 0; i < sans.length; i += 2) {
       const num = document.createElement('div');
       num.className = 'num';
       num.textContent = (i / 2 + 1) + '.';
-      reviewList.appendChild(num);
+      container.appendChild(num);
 
       const wCell = document.createElement('div');
       wCell.className = 'review-cell';
-      const wSan = document.createElement('span');
-      wSan.className = 'san';
-      wSan.textContent = sans[i] || '';
-      const wScore = document.createElement('span');
-      wScore.className = 'score pending';
-      wScore.textContent = '…';
-      wCell.appendChild(wSan);
-      wCell.appendChild(wScore);
-      reviewList.appendChild(wCell);
-      rowEls[i] = wScore;
+      if (sans[i]) {
+        const wSan = document.createElement('span');
+        wSan.className = 'san';
+        wSan.textContent = sans[i];
+        const wScore = document.createElement('span');
+        wScore.className = 'score pending';
+        wScore.textContent = '…';
+        wCell.appendChild(wSan);
+        wCell.appendChild(wScore);
+        rowEls[i] = wScore;
+        if (clickable) {
+          const idx = i + 1;
+          wCell.dataset.idx = String(idx);
+          wCell.addEventListener('click', () => enterPreview(idx));
+        }
+      }
+      container.appendChild(wCell);
 
       const bCell = document.createElement('div');
+      bCell.className = 'review-cell';
       if (sans[i + 1]) {
-        bCell.className = 'review-cell';
         const bSan = document.createElement('span');
         bSan.className = 'san';
         bSan.textContent = sans[i + 1];
@@ -1288,12 +1408,24 @@ export function setupChessApp() {
         bCell.appendChild(bSan);
         bCell.appendChild(bScore);
         rowEls[i + 1] = bScore;
-      } else {
-        bCell.className = 'review-cell';
+        if (clickable) {
+          const idx = i + 2;
+          bCell.dataset.idx = String(idx);
+          bCell.addEventListener('click', () => enterPreview(idx));
+        }
       }
-      reviewList.appendChild(bCell);
+      container.appendChild(bCell);
     }
     return rowEls;
+  }
+
+  function showReviewPane() {
+    movesPaneEl.classList.add('hidden');
+    reviewPaneEl.classList.remove('hidden');
+  }
+  function showMovesPane() {
+    reviewPaneEl.classList.add('hidden');
+    movesPaneEl.classList.remove('hidden');
   }
 
   async function reviewGame() {
@@ -1302,23 +1434,24 @@ export function setupChessApp() {
     if (!sans.length) return;
 
     gameoverModal.classList.remove('show');
-    reviewModal.classList.add('show');
-    reviewSummary.classList.add('hidden');
-    reviewSummary.textContent = '';
-    reviewStatus.textContent = 'Preparing engine…';
+    showReviewPane();
+    reviewSummaryPaneEl.classList.add('hidden');
+    reviewSummaryPaneEl.textContent = '';
+    reviewStatusPaneEl.textContent = 'Preparing engine…';
 
-    const rowEls = buildReviewRows(sans);
+    const rowEls = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
+    renderReviewActive();
 
     initAnalysisEngine();
     try {
       await waitFor(() => analysisReady === true || analysisReady === 'failed', 10000);
     } catch (_) {
-      reviewStatus.textContent = 'Engine not ready. Analysis unavailable.';
+      reviewStatusPaneEl.textContent = 'Engine not ready. Analysis unavailable.';
       return;
     }
     if (myToken !== reviewRunToken) return;
     if (analysisReady === 'failed') {
-      reviewStatus.textContent = 'Engine failed to load. Analysis unavailable.';
+      reviewStatusPaneEl.textContent = 'Engine failed to load. Analysis unavailable.';
       return;
     }
 
@@ -1356,7 +1489,7 @@ export function setupChessApp() {
     for (let k = 0; k < humanIndices.length; k++) {
       const i = humanIndices[k];
       if (myToken !== reviewRunToken) return;
-      reviewStatus.textContent = 'Analyzing your move ' + (k + 1) + ' of ' + humanIndices.length + '…';
+      reviewStatusPaneEl.textContent = 'Analyzing your move ' + (k + 1) + ' of ' + humanIndices.length + '…';
 
       const before = await analyzeMultiPv(fens[i], ANALYSIS_DEPTH, ANALYSIS_MULTIPV);
       if (myToken !== reviewRunToken) return;
@@ -1412,11 +1545,11 @@ export function setupChessApp() {
     if (myToken !== reviewRunToken) return;
 
     const avg = (arr) => arr.length ? (arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
-    reviewStatus.textContent = 'Analysis complete.';
-    reviewSummary.textContent = humanScores.length
+    reviewStatusPaneEl.textContent = 'Analysis complete.';
+    reviewSummaryPaneEl.textContent = humanScores.length
       ? 'Your average: ' + avg(humanScores).toFixed(2) + ' / 5.00 (' + humanScores.length + ' moves)'
       : 'No moves to score.';
-    reviewSummary.classList.remove('hidden');
+    reviewSummaryPaneEl.classList.remove('hidden');
 
     persistAnalysis();
   }
@@ -1441,7 +1574,7 @@ export function setupChessApp() {
 
     const moves = Array.isArray(game.moves) ? game.moves : [];
     const sans = moves.map((m) => m.san);
-    const rowEls = buildReviewRows(sans);
+    const rowEls = buildReviewRows(sans, reviewList);
 
     const hasScores = moves.some((m) => m && m.score != null);
     reviewStatus.textContent = hasScores
@@ -1495,6 +1628,22 @@ export function setupChessApp() {
   reviewCloseBtn.addEventListener('click', () => {
     reviewRunToken++; // cancel any in-flight analysis
     reviewModal.classList.remove('show');
+  });
+  reviewBackBtn.addEventListener('click', () => {
+    // Step out of review-pane; keep any in-flight analysis running so it
+    // finishes in the background and the scores get persisted.
+    exitPreview();
+    showMovesPane();
+  });
+  previewResumeBtn.addEventListener('click', exitPreview);
+
+  window.addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); previewPrev(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); previewNext(); }
+    else if (e.key === 'Escape' && isPreviewing()) { e.preventDefault(); exitPreview(); }
   });
 
   boardEl.addEventListener('click', (e) => {

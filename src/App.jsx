@@ -81,9 +81,26 @@ export default function App() {
 
             <div className="voice-status" id="voice-status">Voice idle</div>
 
-            <div className="history-wrap">
-              <h3>Moves</h3>
+            <div className="preview-banner hidden" id="preview-banner">
+              <span className="preview-label">Preview · <span id="preview-pos">—</span></span>
+              <button id="preview-resume">Resume</button>
+            </div>
+
+            <div className="pane moves-pane" id="moves-pane">
+              <div className="pane-header">
+                <h3>Moves</h3>
+              </div>
               <div className="history" id="history"></div>
+            </div>
+
+            <div className="pane review-pane hidden" id="review-pane">
+              <div className="pane-header">
+                <h3>Review</h3>
+                <button id="review-back" className="pane-back">← Moves</button>
+              </div>
+              <div className="review-status" id="review-status-pane">Analyzing…</div>
+              <div className="review-list" id="review-list-pane"></div>
+              <div className="review-summary" id="review-summary-pane"></div>
             </div>
 
             <div className="panel-actions">
