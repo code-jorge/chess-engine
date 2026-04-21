@@ -904,24 +904,90 @@ export function setupChessApp() {
 
   const languageSelect = document.getElementById('language');
   const newgameModal = document.getElementById('newgame-modal');
-  const newgameDifficulty = document.getElementById('newgame-difficulty');
-  const newgameSide = document.getElementById('newgame-side');
+  const newgameWarning = document.getElementById('newgame-warning');
+  const opponentGrid = document.getElementById('opponent-grid');
+  const playAsTiles = document.querySelectorAll('.playas-tile');
   const newgameStart = document.getElementById('newgame-start');
   const newgameCancel = document.getElementById('newgame-cancel');
   const surrenderBtn = document.getElementById('surrender');
 
-  const DIFFICULTY_LEVELS = [800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000];
-  DIFFICULTY_LEVELS.forEach((e) => {
-    const o = document.createElement('option');
-    o.value = String(e);
-    o.textContent = e + ' ELO';
-    newgameDifficulty.appendChild(o);
+  // Roster of opponents. Placeholder avatars use an initial letter — will be
+  // swapped for real images later.
+  const OPPONENTS = [
+    { name: 'Beatriz',  elo: 800  },
+    { name: 'Carlos',   elo: 1000 },
+    { name: 'Diana',    elo: 1200 },
+    { name: 'Eduardo',  elo: 1400 },
+    { name: 'Fernanda', elo: 1600 },
+    { name: 'Gonzalo',  elo: 1800 },
+    { name: 'Helena',   elo: 2000 },
+  ];
+  function opponentIndexForElo(elo) {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < OPPONENTS.length; i++) {
+      const d = Math.abs(OPPONENTS[i].elo - elo);
+      if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+  }
+  let newgameSelectedOpp = opponentIndexForElo(difficulty);
+  let newgameSelectedSide = 'w';
+
+  function renderOpponentGrid() {
+    opponentGrid.innerHTML = '';
+    OPPONENTS.forEach((opp, idx) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'opp-card' + (idx === newgameSelectedOpp ? ' selected' : '');
+
+      const avatar = document.createElement('div');
+      avatar.className = 'opp-avatar';
+      avatar.textContent = opp.name[0];
+
+      const name = document.createElement('div');
+      name.className = 'opp-name';
+      name.textContent = opp.name;
+
+      const elo = document.createElement('div');
+      elo.className = 'opp-elo';
+      elo.textContent = opp.elo + ' ELO';
+
+      card.appendChild(avatar);
+      card.appendChild(name);
+      card.appendChild(elo);
+      card.addEventListener('click', () => {
+        newgameSelectedOpp = idx;
+        renderOpponentGrid();
+      });
+      opponentGrid.appendChild(card);
+    });
+  }
+  function renderPlayAsTiles() {
+    playAsTiles.forEach((t) => {
+      t.classList.toggle('selected', t.dataset.side === newgameSelectedSide);
+    });
+  }
+  playAsTiles.forEach((t) => {
+    t.addEventListener('click', () => {
+      newgameSelectedSide = t.dataset.side;
+      renderPlayAsTiles();
+    });
   });
 
+  const LANGUAGE_FLAGS = {
+    'en-US': '🇺🇸',
+    'es-ES': '🇪🇸',
+    'fr-FR': '🇫🇷',
+    'de-DE': '🇩🇪',
+    'it-IT': '🇮🇹',
+    'pt-BR': '🇧🇷',
+  };
   Object.keys(LANGUAGES).forEach(code => {
     const o = document.createElement('option');
     o.value = code;
-    o.textContent = LANGUAGES[code].name;
+    const flag = LANGUAGE_FLAGS[code] || '';
+    o.textContent = (flag ? flag + '  ' : '') + LANGUAGES[code].name;
     if (code === 'en-US') o.selected = true;
     languageSelect.appendChild(o);
   });
@@ -932,8 +998,12 @@ export function setupChessApp() {
   });
 
   function openNewGameModal() {
-    newgameDifficulty.value = String(difficulty);
-    newgameSide.value = humanColor;
+    newgameSelectedOpp = opponentIndexForElo(difficulty);
+    newgameSelectedSide = humanColor;
+    const midGame = chess.history().length > 0 && !isGameOver();
+    newgameWarning.classList.toggle('hidden', !midGame);
+    renderOpponentGrid();
+    renderPlayAsTiles();
     newgameModal.classList.add('show');
   }
   function closeNewGameModal() {
@@ -942,12 +1012,11 @@ export function setupChessApp() {
   document.getElementById('new-game').addEventListener('click', openNewGameModal);
   newgameCancel.addEventListener('click', closeNewGameModal);
   newgameStart.addEventListener('click', () => {
-    const nextDifficulty = parseInt(newgameDifficulty.value, 10);
-    if (!Number.isNaN(nextDifficulty)) difficulty = nextDifficulty;
-    const sideChoice = newgameSide.value;
-    humanColor = sideChoice === 'random'
+    const opp = OPPONENTS[newgameSelectedOpp];
+    if (opp) difficulty = opp.elo;
+    humanColor = newgameSelectedSide === 'random'
       ? (Math.random() < 0.5 ? 'w' : 'b')
-      : sideChoice;
+      : newgameSelectedSide;
     orientation = humanColor;
     closeNewGameModal();
     newGame();

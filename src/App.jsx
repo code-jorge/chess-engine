@@ -46,28 +46,6 @@ export default function App() {
       </header>
 
       <div className="app">
-        <div className="controls">
-          <button id="undo">Undo</button>
-          <button id="surrender">Surrender</button>
-          <div className="voice-group">
-            <label className="voice-lang">
-              <span className="sr-only">Voice language</span>
-              <select id="language" aria-label="Voice language"></select>
-            </label>
-            <button id="voice" className="primary">🎤 Voice</button>
-            <button
-              id="voice-hint"
-              className="voice-hint"
-              type="button"
-              aria-label="Voice command help"
-              title={'Say the from-square and the to-square, e.g. "e2 e4". '
-                + 'For promotion, add the piece: "e7 e8 queen".'}
-            >
-              ?
-            </button>
-          </div>
-        </div>
-
         <div className="main">
           <div className="board-wrap">
             <div className="captured-row" id="captured-top">
@@ -82,10 +60,35 @@ export default function App() {
           </div>
           <div className="panel">
             <div className="status" id="status">White to move</div>
+
+            <div className="voice-group">
+              <label className="voice-lang">
+                <span className="sr-only">Voice language</span>
+                <select id="language" aria-label="Voice language"></select>
+              </label>
+              <button id="voice" className="primary">🎤 Voice</button>
+              <button
+                id="voice-hint"
+                className="voice-hint"
+                type="button"
+                aria-label="Voice command help"
+                title={'Say the from-square and the to-square, e.g. "e2 e4". '
+                  + 'For promotion, add the piece: "e7 e8 queen".'}
+              >
+                ?
+              </button>
+            </div>
+
             <div className="voice-status" id="voice-status">Voice idle</div>
+
             <div className="history-wrap">
               <h3>Moves</h3>
               <div className="history" id="history"></div>
+            </div>
+
+            <div className="panel-actions">
+              <button id="undo">Undo</button>
+              <button id="surrender">Surrender</button>
             </div>
           </div>
         </div>
@@ -140,18 +143,33 @@ export default function App() {
       <div className="modal-overlay" id="newgame-modal">
         <div className="modal modal-newgame">
           <h2>New Game</h2>
-          <label className="newgame-field">
-            <span>Difficulty</span>
-            <select id="newgame-difficulty" aria-label="Difficulty"></select>
-          </label>
-          <label className="newgame-field">
+          <div className="newgame-warning hidden" id="newgame-warning">
+            ⚠ Starting a new game will forfeit the current one.
+          </div>
+
+          <div className="newgame-field">
+            <span>Opponent</span>
+            <div className="opponent-grid" id="opponent-grid"></div>
+          </div>
+
+          <div className="newgame-field">
             <span>Play as</span>
-            <select id="newgame-side" aria-label="Play as" defaultValue="w">
-              <option value="w">White</option>
-              <option value="b">Black</option>
-              <option value="random">Random</option>
-            </select>
-          </label>
+            <div className="playas-tiles" id="playas-tiles">
+              <button type="button" className="playas-tile" data-side="w">
+                <span className="playas-king white">♚</span>
+                <span className="playas-label">White</span>
+              </button>
+              <button type="button" className="playas-tile" data-side="b">
+                <span className="playas-king black">♚</span>
+                <span className="playas-label">Black</span>
+              </button>
+              <button type="button" className="playas-tile" data-side="random">
+                <span className="playas-king random">♚</span>
+                <span className="playas-label">Random</span>
+              </button>
+            </div>
+          </div>
+
           <div className="modal-actions">
             <button className="ok secondary" id="newgame-cancel">Cancel</button>
             <button className="ok" id="newgame-start">Start</button>

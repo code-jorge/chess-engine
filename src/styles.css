@@ -90,18 +90,11 @@ body {
   gap: 12px;
 }
 
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 12px;
-  background: var(--panel);
-  border-radius: 10px;
-}
-.controls select,
-.controls button {
-  font-size: 0.9rem;
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(217,83,79,0.6);} 50% { box-shadow: 0 0 0 10px rgba(217,83,79,0);} }
+
+.panel select,
+.panel button {
+  font-size: 0.88rem;
   padding: 8px 12px;
   background: var(--panel-2);
   color: var(--text);
@@ -109,19 +102,43 @@ body {
   border-radius: 8px;
   cursor: pointer;
   font-family: inherit;
-  min-height: 38px;
+  min-height: 36px;
 }
-.controls select:hover,
-.controls button:hover { background: #4a4a4d; }
-.controls button.primary { background: var(--accent); border-color: var(--accent); }
-.controls button.primary:hover { background: #5a9ef2; }
-.controls button.listening {
+.panel select:hover,
+.panel button:hover { background: #4a4a4d; }
+.panel button.primary { background: var(--accent); border-color: var(--accent); }
+.panel button.primary:hover { background: #5a9ef2; }
+.panel button.listening {
   background: #d9534f;
   border-color: #d9534f;
   animation: pulse 1.1s ease-in-out infinite;
 }
-@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(217,83,79,0.6);} 50% { box-shadow: 0 0 0 10px rgba(217,83,79,0);} }
 
+.voice-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.voice-group .voice-lang { flex: 1; min-width: 0; }
+.voice-group .voice-lang select { width: 100%; }
+.voice-hint {
+  min-height: 32px !important;
+  width: 32px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.85rem !important;
+  flex-shrink: 0;
+}
+.voice-hint:hover { color: var(--text); }
+
+.panel-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.panel-actions button { flex: 1; }
 #surrender {
   background: transparent;
   border-color: var(--error);
@@ -133,23 +150,6 @@ body {
   cursor: not-allowed;
   background: transparent;
 }
-
-.voice-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-.voice-hint {
-  min-height: 32px !important;
-  width: 32px;
-  padding: 0 !important;
-  border-radius: 50% !important;
-  font-weight: 600;
-  color: var(--muted);
-  font-size: 0.85rem !important;
-}
-.voice-hint:hover { color: var(--text); }
 
 .main {
   display: grid;
@@ -317,7 +317,7 @@ body {
 }
 .history {
   flex: 1;
-  max-height: 280px;
+  max-height: 220px;
   overflow-y: auto;
   font-family: "SF Mono", Menlo, Consolas, monospace;
   font-size: 0.85rem;
@@ -653,7 +653,11 @@ body {
 }
 .captured-pieces .cp-piece.black {
   color: #1a1a1a;
-  text-shadow: 0 1px 1px rgba(0,0,0,0.3);
+  text-shadow:
+    -1px -1px 0 #f0d9b5,
+    1px -1px 0 #f0d9b5,
+    -1px 1px 0 #f0d9b5,
+    1px 1px 0 #f0d9b5;
 }
 .material-adv {
   font-size: 0.82rem;
@@ -666,15 +670,15 @@ body {
 .material-adv.shown { color: var(--text); }
 
 .modal.modal-newgame {
-  max-width: 360px;
+  max-width: 460px;
   text-align: left;
 }
 .modal.modal-newgame h2 { text-align: center; }
 .newgame-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 16px;
 }
 .newgame-field > span {
   font-size: 0.72rem;
@@ -682,15 +686,122 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
-.newgame-field select {
+.newgame-warning {
   padding: 10px 12px;
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: rgba(255, 180, 60, 0.12);
+  border: 1px solid rgba(255, 180, 60, 0.4);
+  color: #ffc658;
   border-radius: 8px;
-  font-family: inherit;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
+  margin-bottom: 14px;
 }
+.newgame-warning.hidden { display: none; }
+
+.opponent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+}
+.opp-card {
+  background: var(--panel-2);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+.opp-card:hover { background: #45454a; }
+.opp-card.selected {
+  border-color: var(--accent);
+  background: rgba(74, 144, 226, 0.12);
+}
+.opp-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #4a90e2, #7b5fff);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+.opp-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.opp-elo {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.playas-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.playas-tile {
+  background: var(--panel-2);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+.playas-tile:hover { background: #45454a; }
+.playas-tile.selected {
+  border-color: var(--accent);
+  background: rgba(74, 144, 226, 0.12);
+}
+.playas-king {
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Arial Unicode MS", sans-serif;
+  font-size: 2.4rem;
+  line-height: 1;
+  user-select: none;
+}
+.playas-king.white {
+  color: #fafafa;
+  text-shadow:
+    1px 1px 0 #000, -1px 1px 0 #000,
+    1px -1px 0 #000, -1px -1px 0 #000,
+    0 2px 3px rgba(0,0,0,0.4);
+}
+.playas-king.black {
+  color: #1a1a1a;
+  text-shadow:
+    -1px -1px 0 #f0d9b5,
+    1px -1px 0 #f0d9b5,
+    -1px 1px 0 #f0d9b5,
+    1px 1px 0 #f0d9b5;
+}
+.playas-king.random {
+  background: linear-gradient(to right, #fafafa 50%, #1a1a1a 50%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  -webkit-text-stroke: 1px #888;
+}
+.playas-label {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.playas-tile.selected .playas-label { color: var(--text); }
 
 footer {
   text-align: center;
