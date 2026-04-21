@@ -1,6 +1,27 @@
 import { useEffect, useRef } from 'react';
 import { setupChessApp } from './chess-app.js';
 
+function BishopLogo({ size = 28 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+    >
+      <g fill="#f0d9b5" stroke="#1a1a1a" strokeWidth="1.6" strokeLinejoin="round">
+        <path d="M32 10c-3.2 0-5.8 2.6-5.8 5.8 0 1.6.6 3 1.7 4-3.5 2.4-5.9 6.4-5.9 11 0 2.4.7 4.6 1.9 6.4H40.1c1.2-1.8 1.9-4 1.9-6.4 0-4.6-2.4-8.6-5.9-11 1.1-1 1.7-2.4 1.7-4C37.8 12.6 35.2 10 32 10z" />
+        <path d="M22 37.5h20l-2 6.5H24l-2-6.5z" />
+        <path d="M20 47h24v4H20z" />
+        <path d="M18 54h28v4H18z" />
+      </g>
+      <path d="M29 22h6" stroke="#1a1a1a" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M32 18v8" stroke="#1a1a1a" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function App() {
   const rootRef = useRef(null);
   const didInit = useRef(false);
@@ -13,32 +34,51 @@ export default function App() {
 
   return (
     <div ref={rootRef}>
-      <div className="app">
-        <h1>Voice Chess <small>click, tap, or speak your move</small></h1>
-
-        <div className="controls">
-          <label>Difficulty
-            <select id="difficulty" aria-label="Difficulty"></select>
-          </label>
-          <label>Language
-            <select id="language" aria-label="Voice language"></select>
-          </label>
-          <label>Play as
-            <select id="side" aria-label="Play as" defaultValue="w">
-              <option value="w">White</option>
-              <option value="b">Black</option>
-            </select>
-          </label>
+      <header className="top-bar">
+        <div className="brand">
+          <BishopLogo size={28} />
+          <span className="brand-title">Voice Chess</span>
+        </div>
+        <nav className="top-nav">
           <button id="new-game">New Game</button>
-          <button id="undo">Undo</button>
-          <button id="flip">Flip</button>
           <button id="history-btn">History</button>
-          <button id="voice" className="primary">🎤 Voice</button>
+        </nav>
+      </header>
+
+      <div className="app">
+        <div className="controls">
+          <button id="undo">Undo</button>
+          <button id="surrender">Surrender</button>
+          <div className="voice-group">
+            <label className="voice-lang">
+              <span className="sr-only">Voice language</span>
+              <select id="language" aria-label="Voice language"></select>
+            </label>
+            <button id="voice" className="primary">🎤 Voice</button>
+            <button
+              id="voice-hint"
+              className="voice-hint"
+              type="button"
+              aria-label="Voice command help"
+              title={'Say the from-square and the to-square, e.g. "e2 e4". '
+                + 'For promotion, add the piece: "e7 e8 queen".'}
+            >
+              ?
+            </button>
+          </div>
         </div>
 
         <div className="main">
           <div className="board-wrap">
+            <div className="captured-row" id="captured-top">
+              <div className="captured-pieces" id="captured-top-pieces"></div>
+              <div className="material-adv" id="material-adv-top"></div>
+            </div>
             <div className="board" id="board"></div>
+            <div className="captured-row" id="captured-bottom">
+              <div className="captured-pieces" id="captured-bottom-pieces"></div>
+              <div className="material-adv" id="material-adv-bottom"></div>
+            </div>
           </div>
           <div className="panel">
             <div className="status" id="status">White to move</div>
@@ -49,10 +89,6 @@ export default function App() {
             </div>
           </div>
         </div>
-
-        <footer>
-          Say the from-square and the to-square, e.g. <kbd>e2 e4</kbd>. For promotion, add the piece: <kbd>e7 e8 queen</kbd>.
-        </footer>
       </div>
 
       <div className="modal-overlay" id="promote-modal">
@@ -98,6 +134,28 @@ export default function App() {
             <div className="cal-empty">Pick a highlighted day to see games.</div>
           </div>
           <button className="ok" id="history-close">Close</button>
+        </div>
+      </div>
+
+      <div className="modal-overlay" id="newgame-modal">
+        <div className="modal modal-newgame">
+          <h2>New Game</h2>
+          <label className="newgame-field">
+            <span>Difficulty</span>
+            <select id="newgame-difficulty" aria-label="Difficulty"></select>
+          </label>
+          <label className="newgame-field">
+            <span>Play as</span>
+            <select id="newgame-side" aria-label="Play as" defaultValue="w">
+              <option value="w">White</option>
+              <option value="b">Black</option>
+              <option value="random">Random</option>
+            </select>
+          </label>
+          <div className="modal-actions">
+            <button className="ok secondary" id="newgame-cancel">Cancel</button>
+            <button className="ok" id="newgame-start">Start</button>
+          </div>
         </div>
       </div>
     </div>

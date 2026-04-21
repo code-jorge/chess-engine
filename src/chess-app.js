@@ -107,6 +107,15 @@ export function setupChessApp() {
   let savedGameId = null;
   let saveInFlight = null;
 
+  let resigned = false;
+  let voiceMode = false;
+
+  const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+  function isGameOver() {
+    return resigned || chess.game_over();
+  }
+
   let dragState = null;
   function eatNextClick() {
     const handler = (ev) => {
@@ -180,6 +189,10 @@ export function setupChessApp() {
   const reviewStatus = document.getElementById('review-status');
   const reviewSummary = document.getElementById('review-summary');
   const reviewCloseBtn = document.getElementById('review-close');
+  const capturedTopPieces = document.getElementById('captured-top-pieces');
+  const capturedBottomPieces = document.getElementById('captured-bottom-pieces');
+  const materialAdvTop = document.getElementById('material-adv-top');
+  const materialAdvBottom = document.getElementById('material-adv-bottom');
 
   function initEngine() {
     try {
@@ -222,6 +235,7 @@ export function setupChessApp() {
         const parts = line.split(/\s+/);
         const best = parts[1];
         thinking = false;
+        if (resigned) { updateStatus(); return; }
         if (best && best !== '(none)') {
           const from = best.substring(0, 2);
           const to = best.substring(2, 4);
@@ -355,6 +369,61 @@ export function setupChessApp() {
     }
     updateStatus();
     renderHistory();
+    renderCaptured();
+    surrenderBtn.disabled = isGameOver() || chess.history().length === 0;
+  }
+
+  // Captures + material balance derived from move history.
+  // capturedBy.w = pieces white has taken (black pieces); capturedBy.b = white pieces taken by black.
+  function collectCaptures() {
+    const capturedBy = { w: [], b: [] };
+    const hist = chess.history({ verbose: true });
+    for (const mv of hist) {
+      if (mv.captured) capturedBy[mv.color].push(mv.captured);
+    }
+    return capturedBy;
+  }
+  function materialValue(pieces) {
+    let s = 0;
+    for (const p of pieces) s += PIECE_VALUE[p] || 0;
+    return s;
+  }
+  // Standard chess-GUI ordering: queens first, then rooks, bishops, knights, pawns.
+  const CAPTURED_ORDER = ['q','r','b','n','p'];
+  function renderCapturedInto(el, pieces, ownerColor) {
+    el.innerHTML = '';
+    const sorted = pieces.slice().sort(
+      (a, b) => CAPTURED_ORDER.indexOf(a) - CAPTURED_ORDER.indexOf(b)
+    );
+    // `pieces` contains pieces of the opposite color from `ownerColor`
+    // (e.g. capturedBy.w contains black pieces).
+    const pieceColor = ownerColor === 'w' ? 'black' : 'white';
+    for (const p of sorted) {
+      const span = document.createElement('span');
+      span.className = 'cp-piece ' + pieceColor;
+      span.textContent = PIECE_UNICODE[p];
+      el.appendChild(span);
+    }
+  }
+  function renderCaptured() {
+    const capturedBy = collectCaptures();
+    const whiteMaterial = materialValue(capturedBy.w);
+    const blackMaterial = materialValue(capturedBy.b);
+    const diff = whiteMaterial - blackMaterial; // >0 white ahead
+
+    // Bottom row = orientation player; top row = opposite.
+    const bottomOwner = orientation;
+    const topOwner = orientation === 'w' ? 'b' : 'w';
+    renderCapturedInto(capturedBottomPieces, capturedBy[bottomOwner], bottomOwner);
+    renderCapturedInto(capturedTopPieces, capturedBy[topOwner], topOwner);
+
+    const bottomDiff = bottomOwner === 'w' ? diff : -diff;
+    const topDiff = -bottomDiff;
+    const fmt = (n) => (n > 0 ? '+' + n : '');
+    materialAdvBottom.textContent = fmt(bottomDiff);
+    materialAdvTop.textContent = fmt(topDiff);
+    materialAdvBottom.classList.toggle('shown', bottomDiff > 0);
+    materialAdvTop.classList.toggle('shown', topDiff > 0);
   }
 
   function findKing(color) {
@@ -625,6 +694,10 @@ export function setupChessApp() {
   }
   function updateStatus() {
     if (statusEl.classList.contains('error')) return;
+    if (resigned) {
+      statusEl.textContent = 'Resigned — ' + (humanColor === 'w' ? 'Black' : 'White') + ' wins';
+      return;
+    }
     if (chess.in_checkmate()) {
       statusEl.textContent = 'Checkmate — ' + (chess.turn() === 'w' ? 'Black' : 'White') + ' wins';
     } else if (chess.in_stalemate()) {
@@ -664,7 +737,10 @@ export function setupChessApp() {
   }
 
   function showGameOver() {
-    if (chess.in_checkmate()) {
+    if (resigned) {
+      gameoverTitle.textContent = 'Resigned';
+      gameoverText.textContent = 'You surrendered.';
+    } else if (chess.in_checkmate()) {
       gameoverTitle.textContent = 'Checkmate';
       gameoverText.textContent = chess.turn() === humanColor ? 'You lose.' : 'You win!';
     } else if (chess.in_stalemate()) {
@@ -673,6 +749,10 @@ export function setupChessApp() {
     } else {
       gameoverTitle.textContent = 'Draw';
       gameoverText.textContent = 'The game is a draw.';
+    }
+    if (voiceMode) {
+      voiceMode = false;
+      try { recognition && recognition.stop(); } catch (_) {}
     }
     gameoverModal.classList.add('show');
   }
@@ -750,14 +830,29 @@ export function setupChessApp() {
     };
     recognition.onend = () => {
       listening = false;
-      voiceBtn.classList.remove('listening');
-      voiceBtn.textContent = '🎤 Voice';
+      if (voiceMode && !isGameOver()) {
+        // Continuous mode — re-arm after each utterance. A short delay avoids
+        // InvalidStateError in browsers that haven't finished tearing down.
+        voiceBtn.classList.add('listening');
+        voiceBtn.textContent = '🔴 Stop';
+        setTimeout(() => {
+          if (!voiceMode || listening || isGameOver()) return;
+          recognition.lang = currentLang;
+          try { recognition.start(); } catch (_) {}
+        }, 120);
+      } else {
+        voiceBtn.classList.remove('listening');
+        voiceBtn.textContent = '🎤 Voice';
+      }
     };
     recognition.onerror = (e) => {
-      voiceStatusEl.textContent = 'Voice error: ' + (e.error || 'unknown');
-      listening = false;
-      voiceBtn.classList.remove('listening');
-      voiceBtn.textContent = '🎤 Voice';
+      const errKind = e && e.error;
+      // Transient errors in continuous mode — swallow and let onend restart.
+      if (voiceMode && (errKind === 'no-speech' || errKind === 'aborted')) return;
+      voiceStatusEl.textContent = 'Voice error: ' + (errKind || 'unknown');
+      if (errKind === 'not-allowed' || errKind === 'service-not-allowed') {
+        voiceMode = false;
+      }
     };
     recognition.onresult = (event) => {
       const lang = LANGUAGES[currentLang] || LANGUAGES['en-US'];
@@ -796,29 +891,31 @@ export function setupChessApp() {
   function toggleVoice() {
     if (!recognition) initVoice();
     if (!recognition) return;
-    if (listening) {
+    if (voiceMode) {
+      voiceMode = false;
       try { recognition.stop(); } catch (_) {}
     } else {
+      if (isGameOver()) return;
+      voiceMode = true;
       recognition.lang = currentLang;
-      try { recognition.start(); }
-      catch (_) {}
+      try { recognition.start(); } catch (_) {}
     }
   }
 
-  const difficultySelect = document.getElementById('difficulty');
   const languageSelect = document.getElementById('language');
-  const sideSelect = document.getElementById('side');
+  const newgameModal = document.getElementById('newgame-modal');
+  const newgameDifficulty = document.getElementById('newgame-difficulty');
+  const newgameSide = document.getElementById('newgame-side');
+  const newgameStart = document.getElementById('newgame-start');
+  const newgameCancel = document.getElementById('newgame-cancel');
+  const surrenderBtn = document.getElementById('surrender');
 
-  [800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000].forEach(e => {
+  const DIFFICULTY_LEVELS = [800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000];
+  DIFFICULTY_LEVELS.forEach((e) => {
     const o = document.createElement('option');
     o.value = String(e);
     o.textContent = e + ' ELO';
-    if (e === 1200) o.selected = true;
-    difficultySelect.appendChild(o);
-  });
-  difficultySelect.addEventListener('change', () => {
-    difficulty = parseInt(difficultySelect.value, 10);
-    configureEngine();
+    newgameDifficulty.appendChild(o);
   });
 
   Object.keys(LANGUAGES).forEach(code => {
@@ -834,17 +931,38 @@ export function setupChessApp() {
     voiceStatusEl.textContent = 'Language: ' + LANGUAGES[currentLang].name;
   });
 
-  sideSelect.addEventListener('change', () => {
-    humanColor = sideSelect.value;
+  function openNewGameModal() {
+    newgameDifficulty.value = String(difficulty);
+    newgameSide.value = humanColor;
+    newgameModal.classList.add('show');
+  }
+  function closeNewGameModal() {
+    newgameModal.classList.remove('show');
+  }
+  document.getElementById('new-game').addEventListener('click', openNewGameModal);
+  newgameCancel.addEventListener('click', closeNewGameModal);
+  newgameStart.addEventListener('click', () => {
+    const nextDifficulty = parseInt(newgameDifficulty.value, 10);
+    if (!Number.isNaN(nextDifficulty)) difficulty = nextDifficulty;
+    const sideChoice = newgameSide.value;
+    humanColor = sideChoice === 'random'
+      ? (Math.random() < 0.5 ? 'w' : 'b')
+      : sideChoice;
     orientation = humanColor;
+    closeNewGameModal();
     newGame();
   });
 
-  document.getElementById('new-game').addEventListener('click', newGame);
-  document.getElementById('flip').addEventListener('click', () => {
-    orientation = orientation === 'w' ? 'b' : 'w';
+  surrenderBtn.addEventListener('click', () => {
+    if (isGameOver()) return;
+    if (!chess.history().length) return; // nothing to surrender from
+    resigned = true;
+    if (voiceMode) { voiceMode = false; try { recognition && recognition.stop(); } catch (_) {} }
+    showGameOver();
+    persistGame();
     render();
   });
+
   document.getElementById('undo').addEventListener('click', () => {
     if (thinking) return;
     const h = chess.history();
@@ -873,6 +991,7 @@ export function setupChessApp() {
     pendingPromotion = null;
     lastMove = null;
     thinking = false;
+    resigned = false;
     reviewRunToken++;
     moveLog = [];
     savedGameId = null;
@@ -895,7 +1014,10 @@ export function setupChessApp() {
   function gameResult() {
     let result = 'draw';
     let winnerColor = null;
-    if (chess.in_checkmate()) {
+    if (resigned) {
+      winnerColor = humanColor === 'w' ? 'b' : 'w';
+      result = 'engine';
+    } else if (chess.in_checkmate()) {
       winnerColor = chess.turn() === 'w' ? 'b' : 'w';
       result = winnerColor === humanColor ? 'human' : 'engine';
     }
