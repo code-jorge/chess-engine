@@ -1321,15 +1321,19 @@ export function setupChessApp() {
           const depthMatch = /\bdepth (\d+)/.exec(line);
           const mpvMatch = /\bmultipv (\d+)/.exec(line);
           const scoreMatch = /\bscore (cp|mate) (-?\d+)/.exec(line);
-          const pvMatch = /\bpv\s+(\S+)/.exec(line);
+          // Stockfish always emits `pv …` last on an info line, so grab the
+          // entire tail and split into UCI plies.
+          const pvMatch = /\bpv\s+(.+)$/.exec(line);
           if (!depthMatch || !mpvMatch || !scoreMatch || !pvMatch) return;
           const d = parseInt(depthMatch[1], 10);
           const idx = parseInt(mpvMatch[1], 10);
+          const pvList = pvMatch[1].trim().split(/\s+/);
           const entry = {
             depth: d,
             cp: scoreMatch[1] === 'cp' ? parseInt(scoreMatch[2], 10) : null,
             mate: scoreMatch[1] === 'mate' ? parseInt(scoreMatch[2], 10) : null,
-            move: pvMatch[1],
+            move: pvList[0],
+            line: pvList,
           };
           const prev = pvByIdx[idx];
           if (!prev || prev.depth <= d) pvByIdx[idx] = entry;
@@ -1383,7 +1387,7 @@ export function setupChessApp() {
   function buildReviewRows(sans, container, { clickable } = {}) {
     container.innerHTML = '';
     const rowEls = [];
-    const altEls = [];
+    const insightEls = [];
     const mount = (san, idx) => {
       const cell = document.createElement('div');
       cell.className = 'review-cell';
@@ -1399,14 +1403,22 @@ export function setupChessApp() {
       head.appendChild(sanEl);
       head.appendChild(scoreEl);
       cell.appendChild(head);
+
       const altEl = document.createElement('div');
       altEl.className = 'review-alt hidden';
       cell.appendChild(altEl);
+      const lineEl = document.createElement('div');
+      lineEl.className = 'review-line hidden';
+      cell.appendChild(lineEl);
+      const reasonEl = document.createElement('div');
+      reasonEl.className = 'review-reason hidden';
+      cell.appendChild(reasonEl);
+
       if (clickable) {
         cell.dataset.idx = String(idx);
         cell.addEventListener('click', () => enterPreview(idx));
       }
-      return { cell, scoreEl, altEl };
+      return { cell, scoreEl, altEl, lineEl, reasonEl };
     };
     for (let i = 0; i < sans.length; i += 2) {
       const num = document.createElement('div');
@@ -1416,15 +1428,54 @@ export function setupChessApp() {
 
       const w = mount(sans[i], i + 1);
       if (w.scoreEl) rowEls[i] = w.scoreEl;
-      if (w.altEl) altEls[i] = w.altEl;
+      if (w.altEl) insightEls[i] = { altEl: w.altEl, lineEl: w.lineEl, reasonEl: w.reasonEl };
       container.appendChild(w.cell);
 
       const b = mount(sans[i + 1], i + 2);
       if (b.scoreEl) rowEls[i + 1] = b.scoreEl;
-      if (b.altEl) altEls[i + 1] = b.altEl;
+      if (b.altEl) insightEls[i + 1] = { altEl: b.altEl, lineEl: b.lineEl, reasonEl: b.reasonEl };
       container.appendChild(b.cell);
     }
-    return { rowEls, altEls };
+    // Back-compat: callers that only want alt divs still work via `.altEls`.
+    const altEls = insightEls.map((e) => e && e.altEl);
+    return { rowEls, altEls, insightEls };
+  }
+
+  function renderBestLine(lineEl, bestLineSans) {
+    if (!lineEl) return;
+    if (!bestLineSans || !bestLineSans.length) {
+      lineEl.classList.add('hidden');
+      lineEl.innerHTML = '';
+      return;
+    }
+    lineEl.innerHTML = '';
+    const label = document.createElement('span');
+    label.className = 'alt-label';
+    label.textContent = 'Line:';
+    lineEl.appendChild(label);
+    const moves = document.createElement('span');
+    moves.className = 'alt-san';
+    moves.textContent = bestLineSans.join(' ');
+    lineEl.appendChild(moves);
+    lineEl.classList.remove('hidden');
+  }
+
+  function renderReason(reasonEl, explanations) {
+    if (!reasonEl) return;
+    if (!explanations || !explanations.length) {
+      reasonEl.classList.add('hidden');
+      reasonEl.textContent = '';
+      return;
+    }
+    reasonEl.textContent = explanations.join(' ');
+    reasonEl.classList.remove('hidden');
+  }
+
+  function renderMoveInsights(els, { alternatives, rank, bestLine, explanations }) {
+    if (!els) return;
+    renderAlternatives(els.altEl, alternatives, rank);
+    renderBestLine(els.lineEl, bestLine);
+    renderReason(els.reasonEl, explanations);
   }
 
   // Stronger-alternative display. `alternatives` is ordered by engine rank
@@ -1476,6 +1527,88 @@ export function setupChessApp() {
     return mv ? mv.san : uci;
   }
 
+  // Convert a UCI principal variation to an array of SANs, up to maxPlies.
+  function pvToSanList(fen, uciList, maxPlies) {
+    if (!uciList || !uciList.length) return [];
+    const c = new Chess(fen);
+    const sans = [];
+    const limit = Math.min(uciList.length, maxPlies);
+    for (let i = 0; i < limit; i++) {
+      const u = uciList[i];
+      if (!u || u.length < 4) break;
+      const mv = c.move({
+        from: u.slice(0, 2),
+        to: u.slice(2, 4),
+        promotion: u.length > 4 ? u[4] : undefined,
+      });
+      if (!mv) break;
+      sans.push(mv.san);
+    }
+    return sans;
+  }
+
+  const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+
+  // Does the opponent have a capture after our played move that wins material?
+  // Returns the (our) piece that's en prise, or null. Uses a rough static
+  // exchange eval — defended piece traded with a cheaper attacker still hurts.
+  function detectHangingPiece(fenAfter) {
+    if (!fenAfter) return null;
+    let c;
+    try { c = new Chess(fenAfter); } catch (_) { return null; }
+    const captures = c.moves({ verbose: true }).filter(m => m.captured);
+    let worst = null;
+    let bestOppGain = 1; // ignore even trades and sub-pawn gains
+    for (const m of captures) {
+      const capturedVal = PIECE_VALUE[m.captured] || 0;
+      const attackerVal = PIECE_VALUE[m.piece] || 0;
+      // Simulate the capture to see if we can recapture on that square.
+      let sim;
+      try { sim = new Chess(fenAfter); sim.move(m); } catch (_) { continue; }
+      const recaps = sim.moves({ verbose: true }).filter(rm => rm.to === m.to);
+      const gain = recaps.length
+        ? capturedVal - attackerVal      // exchange
+        : capturedVal;                    // straight hang
+      if (gain > bestOppGain) {
+        bestOppGain = gain;
+        worst = m.captured;
+      }
+    }
+    return bestOppGain >= 2 ? worst : null;
+  }
+
+  // Heuristic one-liners. Best-effort, never fatal.
+  function explainMove({ fenBefore, fenAfter, bestPv, rank }) {
+    const tags = [];
+    if (!bestPv) return tags;
+
+    // 1. Missed mate.
+    if (bestPv.mate != null && bestPv.mate > 0 && rank !== 1) {
+      tags.push('Missed mate in ' + Math.abs(bestPv.mate) + '.');
+    }
+
+    // 2. Best line's first ply captures a piece.
+    if (rank !== 1 && bestPv.move) {
+      try {
+        const c = new Chess(fenBefore);
+        const mv = c.move({
+          from: bestPv.move.slice(0, 2),
+          to: bestPv.move.slice(2, 4),
+          promotion: bestPv.move.length > 4 ? bestPv.move[4] : undefined,
+        });
+        if (mv && mv.captured) {
+          tags.push('Best line captures the ' + PIECE_NAME[mv.captured] + '.');
+        }
+      } catch (_) {}
+    }
+
+    // 3. Played move leaves a piece en prise.
+    const hung = detectHangingPiece(fenAfter);
+    if (hung) tags.push('Leaves the ' + PIECE_NAME[hung] + ' en prise.');
+
+    return tags;
+  }
+
   function showReviewPane() {
     movesPaneEl.classList.add('hidden');
     reviewPaneEl.classList.remove('hidden');
@@ -1496,7 +1629,7 @@ export function setupChessApp() {
     reviewSummaryPaneEl.textContent = '';
     reviewStatusPaneEl.textContent = 'Preparing engine…';
 
-    const { rowEls, altEls } = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
+    const { rowEls, insightEls } = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
     renderReviewActive();
 
     initAnalysisEngine();
@@ -1594,13 +1727,25 @@ export function setupChessApp() {
         san: uciToSan(fens[i], pv.move),
         cp: pv.cp,
         mate: pv.mate,
+        line: pv.line || [],
       }));
+      // Engine's best line as SAN, truncated for display.
+      const bestLine = bestPv ? pvToSanList(fens[i], bestPv.line || [bestPv.move], 6) : [];
+      // Heuristic reasons.
+      const explanations = explainMove({
+        fenBefore: fens[i],
+        fenAfter: fens[i + 1],
+        bestPv,
+        rank,
+      });
 
       if (moveLog[i]) {
         moveLog[i].cpLoss = cpLoss;
         moveLog[i].score = score;
         moveLog[i].rank = rank;
         moveLog[i].alternatives = alternatives;
+        moveLog[i].bestLine = bestLine;
+        moveLog[i].explanations = explanations;
       }
 
       const el = rowEls[i];
@@ -1610,7 +1755,11 @@ export function setupChessApp() {
         el.classList.add(scoreClass(score));
         el.title = 'rank ' + rank + ' · cp loss ' + Math.round(cpLoss);
       }
-      renderAlternatives(altEls[i], alternatives, rank);
+      renderMoveInsights(insightEls[i], {
+        alternatives, rank,
+        bestLine: rank === 1 ? [] : bestLine,
+        explanations,
+      });
     }
 
     if (myToken !== reviewRunToken) return;
@@ -1645,7 +1794,7 @@ export function setupChessApp() {
 
     const moves = Array.isArray(game.moves) ? game.moves : [];
     const sans = moves.map((m) => m.san);
-    const { rowEls, altEls } = buildReviewRows(sans, reviewList);
+    const { rowEls, insightEls } = buildReviewRows(sans, reviewList);
 
     const hasScores = moves.some((m) => m && m.score != null);
     reviewStatus.textContent = hasScores
@@ -1673,7 +1822,12 @@ export function setupChessApp() {
         parts.push('cp loss ' + Math.round(Number(m.cpLoss) || 0));
         if (m.timeMs != null) parts.push((Number(m.timeMs) / 1000).toFixed(1) + 's');
         el.title = parts.join(' · ');
-        renderAlternatives(altEls[i], m.alternatives, m.rank);
+        renderMoveInsights(insightEls[i], {
+          alternatives: m.alternatives,
+          rank: m.rank,
+          bestLine: m.rank === 1 ? [] : (m.bestLine || []),
+          explanations: m.explanations,
+        });
       } else {
         el.textContent = '—';
         el.classList.remove('pending');

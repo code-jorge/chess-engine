@@ -525,26 +525,37 @@ body {
   font-weight: 600;
   color: var(--text);
 }
-.review-alt {
+.review-alt,
+.review-line {
   font-size: 0.7rem;
   color: var(--muted);
   line-height: 1.25;
   font-family: "SF Mono", Menlo, Consolas, monospace;
   word-break: break-word;
 }
-.review-alt.hidden { display: none; }
-.review-alt .alt-label {
+.review-alt.hidden,
+.review-line.hidden,
+.review-reason.hidden { display: none; }
+.review-alt .alt-label,
+.review-line .alt-label {
   color: var(--muted);
   font-weight: 400;
   margin-right: 4px;
 }
-.review-alt .alt-san {
+.review-alt .alt-san,
+.review-line .alt-san {
   color: var(--text);
   font-weight: 600;
 }
 .review-alt .alt-sep {
   color: var(--muted);
   margin: 0 4px;
+}
+.review-reason {
+  font-size: 0.72rem;
+  color: #ffc658;
+  line-height: 1.25;
+  font-style: italic;
 }
 .review-cell .score {
   font-variant-numeric: tabular-nums;
