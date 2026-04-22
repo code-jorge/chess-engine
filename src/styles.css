@@ -506,18 +506,45 @@ body {
 }
 .review-cell {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
   padding: 4px 6px;
   background: var(--panel-2);
   border-radius: 5px;
   min-height: 28px;
 }
 .review-cell:empty { background: transparent; }
+.review-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
 .review-cell .san {
   font-weight: 600;
   color: var(--text);
+}
+.review-alt {
+  font-size: 0.7rem;
+  color: var(--muted);
+  line-height: 1.25;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  word-break: break-word;
+}
+.review-alt.hidden { display: none; }
+.review-alt .alt-label {
+  color: var(--muted);
+  font-weight: 400;
+  margin-right: 4px;
+}
+.review-alt .alt-san {
+  color: var(--text);
+  font-weight: 600;
+}
+.review-alt .alt-sep {
+  color: var(--muted);
+  margin: 0 4px;
 }
 .review-cell .score {
   font-variant-numeric: tabular-nums;

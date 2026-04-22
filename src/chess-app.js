@@ -1383,53 +1383,97 @@ export function setupChessApp() {
   function buildReviewRows(sans, container, { clickable } = {}) {
     container.innerHTML = '';
     const rowEls = [];
+    const altEls = [];
+    const mount = (san, idx) => {
+      const cell = document.createElement('div');
+      cell.className = 'review-cell';
+      if (!san) return { cell };
+      const head = document.createElement('div');
+      head.className = 'review-cell-head';
+      const sanEl = document.createElement('span');
+      sanEl.className = 'san';
+      sanEl.textContent = san;
+      const scoreEl = document.createElement('span');
+      scoreEl.className = 'score pending';
+      scoreEl.textContent = '…';
+      head.appendChild(sanEl);
+      head.appendChild(scoreEl);
+      cell.appendChild(head);
+      const altEl = document.createElement('div');
+      altEl.className = 'review-alt hidden';
+      cell.appendChild(altEl);
+      if (clickable) {
+        cell.dataset.idx = String(idx);
+        cell.addEventListener('click', () => enterPreview(idx));
+      }
+      return { cell, scoreEl, altEl };
+    };
     for (let i = 0; i < sans.length; i += 2) {
       const num = document.createElement('div');
       num.className = 'num';
       num.textContent = (i / 2 + 1) + '.';
       container.appendChild(num);
 
-      const wCell = document.createElement('div');
-      wCell.className = 'review-cell';
-      if (sans[i]) {
-        const wSan = document.createElement('span');
-        wSan.className = 'san';
-        wSan.textContent = sans[i];
-        const wScore = document.createElement('span');
-        wScore.className = 'score pending';
-        wScore.textContent = '…';
-        wCell.appendChild(wSan);
-        wCell.appendChild(wScore);
-        rowEls[i] = wScore;
-        if (clickable) {
-          const idx = i + 1;
-          wCell.dataset.idx = String(idx);
-          wCell.addEventListener('click', () => enterPreview(idx));
-        }
-      }
-      container.appendChild(wCell);
+      const w = mount(sans[i], i + 1);
+      if (w.scoreEl) rowEls[i] = w.scoreEl;
+      if (w.altEl) altEls[i] = w.altEl;
+      container.appendChild(w.cell);
 
-      const bCell = document.createElement('div');
-      bCell.className = 'review-cell';
-      if (sans[i + 1]) {
-        const bSan = document.createElement('span');
-        bSan.className = 'san';
-        bSan.textContent = sans[i + 1];
-        const bScore = document.createElement('span');
-        bScore.className = 'score pending';
-        bScore.textContent = '…';
-        bCell.appendChild(bSan);
-        bCell.appendChild(bScore);
-        rowEls[i + 1] = bScore;
-        if (clickable) {
-          const idx = i + 2;
-          bCell.dataset.idx = String(idx);
-          bCell.addEventListener('click', () => enterPreview(idx));
-        }
-      }
-      container.appendChild(bCell);
+      const b = mount(sans[i + 1], i + 2);
+      if (b.scoreEl) rowEls[i + 1] = b.scoreEl;
+      if (b.altEl) altEls[i + 1] = b.altEl;
+      container.appendChild(b.cell);
     }
-    return rowEls;
+    return { rowEls, altEls };
+  }
+
+  // Stronger-alternative display. `alternatives` is ordered by engine rank
+  // (1 = best). Render only those ranked above the played move.
+  function renderAlternatives(altEl, alternatives, playedRank) {
+    if (!altEl) return;
+    if (!alternatives || !alternatives.length || playedRank === 1) {
+      altEl.classList.add('hidden');
+      altEl.innerHTML = '';
+      return;
+    }
+    const stronger = alternatives.filter((a) => {
+      return playedRank == null ? true : Number(a.rank) < playedRank;
+    });
+    if (!stronger.length) {
+      altEl.classList.add('hidden');
+      altEl.innerHTML = '';
+      return;
+    }
+    altEl.innerHTML = '';
+    const label = document.createElement('span');
+    label.className = 'alt-label';
+    label.textContent = 'Better:';
+    altEl.appendChild(label);
+    stronger.forEach((a, i) => {
+      if (i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'alt-sep';
+        sep.textContent = '·';
+        altEl.appendChild(sep);
+      }
+      const san = document.createElement('span');
+      san.className = 'alt-san';
+      san.textContent = a.san || a.uci || '?';
+      altEl.appendChild(san);
+    });
+    altEl.classList.remove('hidden');
+  }
+
+  // Convert a UCI move to SAN relative to a position.
+  function uciToSan(fen, uci) {
+    if (!uci || uci.length < 4) return uci || '';
+    const c = new Chess(fen);
+    const mv = c.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    });
+    return mv ? mv.san : uci;
   }
 
   function showReviewPane() {
@@ -1452,7 +1496,7 @@ export function setupChessApp() {
     reviewSummaryPaneEl.textContent = '';
     reviewStatusPaneEl.textContent = 'Preparing engine…';
 
-    const rowEls = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
+    const { rowEls, altEls } = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
     renderReviewActive();
 
     initAnalysisEngine();
@@ -1540,10 +1584,23 @@ export function setupChessApp() {
       const cpLoss = Math.max(0, bestCp - playedCp);
       const score = computeScore(rank, cpLoss);
       humanScores.push(score);
+
+      // Build an alternatives list from the PVs at this position, annotated
+      // with SAN for display. Stored on moveLog so historical views get it
+      // for free.
+      const alternatives = before.pvLines.map((pv, j) => ({
+        rank: j + 1,
+        uci: pv.move,
+        san: uciToSan(fens[i], pv.move),
+        cp: pv.cp,
+        mate: pv.mate,
+      }));
+
       if (moveLog[i]) {
         moveLog[i].cpLoss = cpLoss;
         moveLog[i].score = score;
         moveLog[i].rank = rank;
+        moveLog[i].alternatives = alternatives;
       }
 
       const el = rowEls[i];
@@ -1553,6 +1610,7 @@ export function setupChessApp() {
         el.classList.add(scoreClass(score));
         el.title = 'rank ' + rank + ' · cp loss ' + Math.round(cpLoss);
       }
+      renderAlternatives(altEls[i], alternatives, rank);
     }
 
     if (myToken !== reviewRunToken) return;
@@ -1587,7 +1645,7 @@ export function setupChessApp() {
 
     const moves = Array.isArray(game.moves) ? game.moves : [];
     const sans = moves.map((m) => m.san);
-    const rowEls = buildReviewRows(sans, reviewList);
+    const { rowEls, altEls } = buildReviewRows(sans, reviewList);
 
     const hasScores = moves.some((m) => m && m.score != null);
     reviewStatus.textContent = hasScores
@@ -1615,6 +1673,7 @@ export function setupChessApp() {
         parts.push('cp loss ' + Math.round(Number(m.cpLoss) || 0));
         if (m.timeMs != null) parts.push((Number(m.timeMs) / 1000).toFixed(1) + 's');
         el.title = parts.join(' · ');
+        renderAlternatives(altEls[i], m.alternatives, m.rank);
       } else {
         el.textContent = '—';
         el.classList.remove('pending');
