@@ -1792,11 +1792,11 @@ export function setupChessApp() {
     reviewSummary.classList.add('hidden');
     reviewSummary.textContent = '';
 
-    const moves = Array.isArray(game.moves) ? game.moves : [];
+    const moves = game.moves;
     const sans = moves.map((m) => m.san);
     const { rowEls, insightEls } = buildReviewRows(sans, reviewList);
 
-    const hasScores = moves.some((m) => m && m.score != null);
+    const hasScores = moves.some((m) => m.score != null);
     reviewStatus.textContent = hasScores
       ? 'Stored analysis'
       : 'No analysis stored for this game.';
@@ -1805,8 +1805,7 @@ export function setupChessApp() {
       const m = moves[i];
       const el = rowEls[i];
       if (!el) continue;
-      const isHumanMove = m && m.color === game.human_color;
-      if (!isHumanMove) {
+      if (m.color !== game.human_color) {
         el.textContent = '·';
         el.classList.remove('pending');
         el.classList.add('na');
@@ -1817,15 +1816,14 @@ export function setupChessApp() {
         el.textContent = score.toFixed(1);
         el.classList.remove('pending');
         el.classList.add(scoreClass(score));
-        const parts = [];
-        if (m.rank != null) parts.push('rank ' + m.rank);
-        parts.push('cp loss ' + Math.round(Number(m.cpLoss) || 0));
-        if (m.timeMs != null) parts.push((Number(m.timeMs) / 1000).toFixed(1) + 's');
-        el.title = parts.join(' · ');
+        el.title =
+          'rank ' + m.rank +
+          ' · cp loss ' + Math.round(Number(m.cpLoss)) +
+          ' · ' + (Number(m.timeMs) / 1000).toFixed(1) + 's';
         renderMoveInsights(insightEls[i], {
           alternatives: m.alternatives,
           rank: m.rank,
-          bestLine: m.rank === 1 ? [] : (m.bestLine || []),
+          bestLine: m.rank === 1 ? [] : m.bestLine,
           explanations: m.explanations,
         });
       } else {
@@ -1835,13 +1833,12 @@ export function setupChessApp() {
     }
 
     if (hasScores) {
-      const avg = (a) => (a.length ? a.reduce((s, v) => s + Number(v), 0) / a.length : 0);
       const hm = moves
         .filter((m) => m.color === game.human_color && m.score != null)
         .map((m) => Number(m.score));
-      reviewSummary.textContent = hm.length
-        ? 'Your average: ' + avg(hm).toFixed(2) + ' / 5.00 (' + hm.length + ' moves)'
-        : 'No scored moves.';
+      const avg = hm.reduce((s, v) => s + v, 0) / hm.length;
+      reviewSummary.textContent =
+        'Your average: ' + avg.toFixed(2) + ' / 5.00 (' + hm.length + ' moves)';
       reviewSummary.classList.remove('hidden');
     }
   }
