@@ -57,6 +57,7 @@ export default function App() {
               <div className="captured-pieces" id="captured-bottom-pieces"></div>
               <div className="material-adv" id="material-adv-bottom"></div>
             </div>
+            <div className="move-insight hidden" id="move-insight"></div>
           </div>
           <div className="panel">
             <div className="status" id="status">White to move</div>
@@ -90,17 +91,9 @@ export default function App() {
               <div className="pane-header">
                 <h3>Moves</h3>
               </div>
+              <div className="review-status hidden" id="review-status-pane"></div>
+              <div className="review-summary hidden" id="review-summary-pane"></div>
               <div className="history" id="history"></div>
-            </div>
-
-            <div className="pane review-pane hidden" id="review-pane">
-              <div className="pane-header">
-                <h3>Review</h3>
-                <button id="review-back" className="pane-back">← Moves</button>
-              </div>
-              <div className="review-status" id="review-status-pane">Analyzing…</div>
-              <div className="review-list" id="review-list-pane"></div>
-              <div className="review-summary" id="review-summary-pane"></div>
             </div>
 
             <div className="panel-actions">
@@ -134,8 +127,9 @@ export default function App() {
         <div className="modal modal-review">
           <h2 id="review-title">Game Review</h2>
           <div className="review-status" id="review-status">Analyzing…</div>
-          <div className="review-list" id="review-list"></div>
           <div className="review-summary" id="review-summary"></div>
+          <div className="review-list" id="review-list"></div>
+          <div className="move-insight hidden" id="modal-move-insight"></div>
           <button className="ok" id="review-close">Close</button>
         </div>
       </div>

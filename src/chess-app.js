@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { saveGame, updateGameAnalysis, fetchGame } from './api.js';
+import { saveGame, fetchGame } from './api.js';
 import { setupHistory } from './history-ui.js';
 
 // Served from /public/stockfish by Vite. The .wasm sibling must live at the
@@ -201,12 +201,10 @@ export function setupChessApp() {
   const capturedBottomPieces = document.getElementById('captured-bottom-pieces');
   const materialAdvTop = document.getElementById('material-adv-top');
   const materialAdvBottom = document.getElementById('material-adv-bottom');
-  const movesPaneEl = document.getElementById('moves-pane');
-  const reviewPaneEl = document.getElementById('review-pane');
   const reviewStatusPaneEl = document.getElementById('review-status-pane');
-  const reviewListPaneEl = document.getElementById('review-list-pane');
   const reviewSummaryPaneEl = document.getElementById('review-summary-pane');
-  const reviewBackBtn = document.getElementById('review-back');
+  const moveInsightEl = document.getElementById('move-insight');
+  const modalMoveInsightEl = document.getElementById('modal-move-insight');
   const previewBanner = document.getElementById('preview-banner');
   const previewPosEl = document.getElementById('preview-pos');
   const previewResumeBtn = document.getElementById('preview-resume');
@@ -399,7 +397,7 @@ export function setupChessApp() {
     renderHistory();
     renderCaptured();
     renderPreviewBanner();
-    renderReviewActive();
+    renderSelectedMoveInsight();
     surrenderBtn.disabled = isGameOver() || chess.history().length === 0 || isPreviewing();
   }
 
@@ -801,6 +799,36 @@ export function setupChessApp() {
       statusEl.textContent = txt;
     }
   }
+  function buildMoveCell(san, idx) {
+    const cell = document.createElement('div');
+    cell.className = 'move';
+    if (!san) return cell;
+    const sanEl = document.createElement('span');
+    sanEl.className = 'move-san';
+    sanEl.textContent = san;
+    cell.appendChild(sanEl);
+
+    const m = moveLog[idx - 1];
+    if (m && m.color === humanColor) {
+      const badge = document.createElement('span');
+      if (m.score != null) {
+        const score = Number(m.score);
+        badge.className = 'score ' + scoreClass(score);
+        badge.textContent = score.toFixed(1);
+        badge.title = 'rank ' + m.rank + ' · cp loss ' + Math.round(m.cpLoss);
+      } else if (analysisInProgress) {
+        badge.className = 'score pending';
+        badge.textContent = '…';
+      }
+      if (badge.className) cell.appendChild(badge);
+    }
+
+    cell.dataset.idx = String(idx);
+    if (previewIdx === idx) cell.classList.add('active');
+    cell.addEventListener('click', () => enterPreview(idx));
+    return cell;
+  }
+
   function renderHistory() {
     const h = chess.history();
     historyEl.innerHTML = '';
@@ -809,28 +837,8 @@ export function setupChessApp() {
       num.className = 'num';
       num.textContent = (i / 2 + 1) + '.';
       historyEl.appendChild(num);
-
-      const wCell = document.createElement('div');
-      wCell.className = 'move';
-      wCell.textContent = h[i] || '';
-      if (h[i]) {
-        const idx = i + 1;
-        wCell.dataset.idx = String(idx);
-        if (previewIdx === idx) wCell.classList.add('active');
-        wCell.addEventListener('click', () => enterPreview(idx));
-      }
-      historyEl.appendChild(wCell);
-
-      const bCell = document.createElement('div');
-      bCell.className = 'move';
-      bCell.textContent = h[i + 1] || '';
-      if (h[i + 1]) {
-        const idx = i + 2;
-        bCell.dataset.idx = String(idx);
-        if (previewIdx === idx) bCell.classList.add('active');
-        bCell.addEventListener('click', () => enterPreview(idx));
-      }
-      historyEl.appendChild(bCell);
+      historyEl.appendChild(buildMoveCell(h[i], i + 1));
+      historyEl.appendChild(buildMoveCell(h[i + 1], i + 2));
     }
     if (previewIdx === null) {
       historyEl.scrollTop = historyEl.scrollHeight;
@@ -846,16 +854,99 @@ export function setupChessApp() {
     previewPosEl.textContent = previewIdx + ' / ' + chess.history().length;
   }
 
-  // Highlight the active move in whichever review list is rendered.
-  function renderReviewActive() {
-    const containers = [reviewListPaneEl, reviewList].filter(Boolean);
-    for (const c of containers) {
-      const cells = c.querySelectorAll('.review-cell[data-idx]');
-      cells.forEach((cell) => {
-        const idx = Number(cell.dataset.idx);
-        cell.classList.toggle('active', previewIdx !== null && idx === previewIdx);
-      });
+  function renderSelectedMoveInsight() {
+    if (!moveInsightEl) return;
+    if (previewIdx === null || previewIdx === 0) {
+      moveInsightEl.classList.add('hidden');
+      moveInsightEl.innerHTML = '';
+      return;
     }
+    const m = moveLog[previewIdx - 1];
+    renderMoveInsightInto(moveInsightEl, m);
+  }
+
+  function renderMoveInsightInto(container, m) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!m) {
+      container.classList.add('hidden');
+      return;
+    }
+    if (m.color !== humanColor || m.score == null) {
+      container.classList.add('hidden');
+      return;
+    }
+
+    const score = Number(m.score);
+    const rank = m.rank ?? null;
+
+    const head = document.createElement('div');
+    head.className = 'mi-head';
+    const sanEl = document.createElement('span');
+    sanEl.className = 'mi-san';
+    sanEl.textContent = m.san;
+    head.appendChild(sanEl);
+    const scoreEl = document.createElement('span');
+    scoreEl.className = 'score ' + scoreClass(score);
+    scoreEl.textContent = score.toFixed(1);
+    head.appendChild(scoreEl);
+    if (rank != null) {
+      const meta = document.createElement('span');
+      meta.className = 'mi-meta';
+      meta.textContent = 'rank ' + rank + ' · cp loss ' + Math.round(Number(m.cpLoss) || 0);
+      head.appendChild(meta);
+    }
+    container.appendChild(head);
+
+    const stronger = (m.alternatives || []).filter(
+      (a) => rank == null ? false : Number(a.rank) < rank
+    );
+    if (stronger.length) {
+      const altRow = document.createElement('div');
+      altRow.className = 'mi-row';
+      const label = document.createElement('span');
+      label.className = 'mi-label';
+      label.textContent = 'Better:';
+      altRow.appendChild(label);
+      stronger.forEach((a, i) => {
+        if (i > 0) altRow.appendChild(document.createTextNode(' · '));
+        const span = document.createElement('span');
+        span.className = 'mi-san-text';
+        span.textContent = a.san || a.uci || '?';
+        altRow.appendChild(span);
+      });
+      container.appendChild(altRow);
+    }
+
+    if (rank !== 1 && m.bestLine && m.bestLine.length) {
+      const lineRow = document.createElement('div');
+      lineRow.className = 'mi-row';
+      const label = document.createElement('span');
+      label.className = 'mi-label';
+      label.textContent = 'Line:';
+      lineRow.appendChild(label);
+      const moves = document.createElement('span');
+      moves.className = 'mi-san-text';
+      moves.textContent = m.bestLine.join(' ');
+      lineRow.appendChild(moves);
+      container.appendChild(lineRow);
+    }
+
+    if (m.explanations && m.explanations.length) {
+      const reason = document.createElement('div');
+      reason.className = 'mi-row mi-reason';
+      reason.textContent = m.explanations.join(' ');
+      container.appendChild(reason);
+    }
+
+    if (rank === 1 && (!m.explanations || !m.explanations.length)) {
+      const ok = document.createElement('div');
+      ok.className = 'mi-row mi-empty';
+      ok.textContent = 'Engine\'s top choice.';
+      container.appendChild(ok);
+    }
+
+    container.classList.remove('hidden');
   }
 
   function showGameOver() {
@@ -1192,7 +1283,12 @@ export function setupChessApp() {
     moveStartTs = Date.now();
     previewIdx = null;
     previewChess = null;
-    showMovesPane();
+    analysisInProgress = false;
+    setReviewStatus(null);
+    if (reviewSummaryPaneEl) {
+      reviewSummaryPaneEl.classList.add('hidden');
+      reviewSummaryPaneEl.textContent = '';
+    }
     statusEl.classList.remove('error');
     gameoverModal.classList.remove('show');
     promoteModal.classList.remove('show');
@@ -1241,22 +1337,11 @@ export function setupChessApp() {
       .finally(() => { saveInFlight = null; });
   }
 
-  async function persistAnalysis() {
-    try {
-      if (saveInFlight) await saveInFlight;
-    } catch (_) {}
-    if (!savedGameId) return;
-    try {
-      await updateGameAnalysis(savedGameId, moveLog);
-    } catch (err) {
-      console.warn('Could not update analysis', err);
-    }
-  }
-
   // ---------- GAME REVIEW ----------
   let analysisEngine = null;
   let analysisReady = false;
   let reviewRunToken = 0;
+  let analysisInProgress = false;
   const MATE_CP = 100000;
   const ANALYSIS_DEPTH = 14;
   const ANALYSIS_MULTIPV = 3;
@@ -1384,137 +1469,6 @@ export function setupChessApp() {
     return 's-blunder';
   }
 
-  function buildReviewRows(sans, container, { clickable } = {}) {
-    container.innerHTML = '';
-    const rowEls = [];
-    const insightEls = [];
-    const mount = (san, idx) => {
-      const cell = document.createElement('div');
-      cell.className = 'review-cell';
-      if (!san) return { cell };
-      const head = document.createElement('div');
-      head.className = 'review-cell-head';
-      const sanEl = document.createElement('span');
-      sanEl.className = 'san';
-      sanEl.textContent = san;
-      const scoreEl = document.createElement('span');
-      scoreEl.className = 'score pending';
-      scoreEl.textContent = '…';
-      head.appendChild(sanEl);
-      head.appendChild(scoreEl);
-      cell.appendChild(head);
-
-      const altEl = document.createElement('div');
-      altEl.className = 'review-alt hidden';
-      cell.appendChild(altEl);
-      const lineEl = document.createElement('div');
-      lineEl.className = 'review-line hidden';
-      cell.appendChild(lineEl);
-      const reasonEl = document.createElement('div');
-      reasonEl.className = 'review-reason hidden';
-      cell.appendChild(reasonEl);
-
-      if (clickable) {
-        cell.dataset.idx = String(idx);
-        cell.addEventListener('click', () => enterPreview(idx));
-      }
-      return { cell, scoreEl, altEl, lineEl, reasonEl };
-    };
-    for (let i = 0; i < sans.length; i += 2) {
-      const num = document.createElement('div');
-      num.className = 'num';
-      num.textContent = (i / 2 + 1) + '.';
-      container.appendChild(num);
-
-      const w = mount(sans[i], i + 1);
-      if (w.scoreEl) rowEls[i] = w.scoreEl;
-      if (w.altEl) insightEls[i] = { altEl: w.altEl, lineEl: w.lineEl, reasonEl: w.reasonEl };
-      container.appendChild(w.cell);
-
-      const b = mount(sans[i + 1], i + 2);
-      if (b.scoreEl) rowEls[i + 1] = b.scoreEl;
-      if (b.altEl) insightEls[i + 1] = { altEl: b.altEl, lineEl: b.lineEl, reasonEl: b.reasonEl };
-      container.appendChild(b.cell);
-    }
-    // Back-compat: callers that only want alt divs still work via `.altEls`.
-    const altEls = insightEls.map((e) => e && e.altEl);
-    return { rowEls, altEls, insightEls };
-  }
-
-  function renderBestLine(lineEl, bestLineSans) {
-    if (!lineEl) return;
-    if (!bestLineSans || !bestLineSans.length) {
-      lineEl.classList.add('hidden');
-      lineEl.innerHTML = '';
-      return;
-    }
-    lineEl.innerHTML = '';
-    const label = document.createElement('span');
-    label.className = 'alt-label';
-    label.textContent = 'Line:';
-    lineEl.appendChild(label);
-    const moves = document.createElement('span');
-    moves.className = 'alt-san';
-    moves.textContent = bestLineSans.join(' ');
-    lineEl.appendChild(moves);
-    lineEl.classList.remove('hidden');
-  }
-
-  function renderReason(reasonEl, explanations) {
-    if (!reasonEl) return;
-    if (!explanations || !explanations.length) {
-      reasonEl.classList.add('hidden');
-      reasonEl.textContent = '';
-      return;
-    }
-    reasonEl.textContent = explanations.join(' ');
-    reasonEl.classList.remove('hidden');
-  }
-
-  function renderMoveInsights(els, { alternatives, rank, bestLine, explanations }) {
-    if (!els) return;
-    renderAlternatives(els.altEl, alternatives, rank);
-    renderBestLine(els.lineEl, bestLine);
-    renderReason(els.reasonEl, explanations);
-  }
-
-  // Stronger-alternative display. `alternatives` is ordered by engine rank
-  // (1 = best). Render only those ranked above the played move.
-  function renderAlternatives(altEl, alternatives, playedRank) {
-    if (!altEl) return;
-    if (!alternatives || !alternatives.length || playedRank === 1) {
-      altEl.classList.add('hidden');
-      altEl.innerHTML = '';
-      return;
-    }
-    const stronger = alternatives.filter((a) => {
-      return playedRank == null ? true : Number(a.rank) < playedRank;
-    });
-    if (!stronger.length) {
-      altEl.classList.add('hidden');
-      altEl.innerHTML = '';
-      return;
-    }
-    altEl.innerHTML = '';
-    const label = document.createElement('span');
-    label.className = 'alt-label';
-    label.textContent = 'Better:';
-    altEl.appendChild(label);
-    stronger.forEach((a, i) => {
-      if (i > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'alt-sep';
-        sep.textContent = '·';
-        altEl.appendChild(sep);
-      }
-      const san = document.createElement('span');
-      san.className = 'alt-san';
-      san.textContent = a.san || a.uci || '?';
-      altEl.appendChild(san);
-    });
-    altEl.classList.remove('hidden');
-  }
-
   // Convert a UCI move to SAN relative to a position.
   function uciToSan(fen, uci) {
     if (!uci || uci.length < 4) return uci || '';
@@ -1609,13 +1563,15 @@ export function setupChessApp() {
     return tags;
   }
 
-  function showReviewPane() {
-    movesPaneEl.classList.add('hidden');
-    reviewPaneEl.classList.remove('hidden');
-  }
-  function showMovesPane() {
-    reviewPaneEl.classList.add('hidden');
-    movesPaneEl.classList.remove('hidden');
+  function setReviewStatus(text) {
+    if (!reviewStatusPaneEl) return;
+    if (!text) {
+      reviewStatusPaneEl.textContent = '';
+      reviewStatusPaneEl.classList.add('hidden');
+      return;
+    }
+    reviewStatusPaneEl.textContent = text;
+    reviewStatusPaneEl.classList.remove('hidden');
   }
 
   async function reviewGame() {
@@ -1624,24 +1580,29 @@ export function setupChessApp() {
     if (!sans.length) return;
 
     gameoverModal.classList.remove('show');
-    showReviewPane();
-    reviewSummaryPaneEl.classList.add('hidden');
-    reviewSummaryPaneEl.textContent = '';
-    reviewStatusPaneEl.textContent = 'Preparing engine…';
 
-    const { rowEls, insightEls } = buildReviewRows(sans, reviewListPaneEl, { clickable: true });
-    renderReviewActive();
+    if (reviewSummaryPaneEl) {
+      reviewSummaryPaneEl.classList.add('hidden');
+      reviewSummaryPaneEl.textContent = '';
+    }
+    analysisInProgress = true;
+    setReviewStatus('Preparing engine…');
+    renderHistory();
 
     initAnalysisEngine();
     try {
       await waitFor(() => analysisReady === true || analysisReady === 'failed', 10000);
     } catch (_) {
-      reviewStatusPaneEl.textContent = 'Engine not ready. Analysis unavailable.';
+      analysisInProgress = false;
+      setReviewStatus('Engine not ready. Analysis unavailable.');
+      renderHistory();
       return;
     }
-    if (myToken !== reviewRunToken) return;
+    if (myToken !== reviewRunToken) { analysisInProgress = false; renderHistory(); return; }
     if (analysisReady === 'failed') {
-      reviewStatusPaneEl.textContent = 'Engine failed to load. Analysis unavailable.';
+      analysisInProgress = false;
+      setReviewStatus('Engine failed to load. Analysis unavailable.');
+      renderHistory();
       return;
     }
 
@@ -1663,115 +1624,93 @@ export function setupChessApp() {
       if (color === humanColor) humanIndices.push(i);
     }
 
-    // Engine moves: render a muted dash so the list reads as the full game.
-    for (let i = 0; i < sans.length; i++) {
-      const mv = moveLog[i];
-      const color = mv ? mv.color : (i % 2 === 0 ? 'w' : 'b');
-      if (color === humanColor) continue;
-      const el = rowEls[i];
-      if (!el) continue;
-      el.textContent = '·';
-      el.classList.remove('pending');
-      el.classList.add('na');
-    }
-
     const humanScores = [];
-    for (let k = 0; k < humanIndices.length; k++) {
-      const i = humanIndices[k];
-      if (myToken !== reviewRunToken) return;
-      reviewStatusPaneEl.textContent = 'Analyzing your move ' + (k + 1) + ' of ' + humanIndices.length + '…';
+    try {
+      for (let k = 0; k < humanIndices.length; k++) {
+        const i = humanIndices[k];
+        if (myToken !== reviewRunToken) return;
+        setReviewStatus('Analyzing your move ' + (k + 1) + ' of ' + humanIndices.length + '…');
 
-      const before = await analyzeMultiPv(fens[i], ANALYSIS_DEPTH, ANALYSIS_MULTIPV);
-      if (myToken !== reviewRunToken) return;
-      const bestPv = before.pvLines[0];
-      if (!bestPv) continue; // engine gave no info, skip
+        const before = await analyzeMultiPv(fens[i], ANALYSIS_DEPTH, ANALYSIS_MULTIPV);
+        if (myToken !== reviewRunToken) return;
+        const bestPv = before.pvLines[0];
+        if (!bestPv) continue; // engine gave no info, skip
 
-      const playedUci = moveLog[i]
-        ? (moveLog[i].from + moveLog[i].to + (moveLog[i].promotion || ''))
-        : null;
-      const bestCp = pvCp(bestPv);
+        const playedUci = moveLog[i]
+          ? (moveLog[i].from + moveLog[i].to + (moveLog[i].promotion || ''))
+          : null;
+        const bestCp = pvCp(bestPv);
 
-      // Find rank of the played move within the returned PVs.
-      let rank = null;
-      let playedCp = null;
-      if (playedUci) {
-        for (let j = 0; j < before.pvLines.length; j++) {
-          if (before.pvLines[j].move === playedUci) {
-            rank = j + 1;
-            playedCp = pvCp(before.pvLines[j]);
-            break;
+        // Find rank of the played move within the returned PVs.
+        let rank = null;
+        let playedCp = null;
+        if (playedUci) {
+          for (let j = 0; j < before.pvLines.length; j++) {
+            if (before.pvLines[j].move === playedUci) {
+              rank = j + 1;
+              playedCp = pvCp(before.pvLines[j]);
+              break;
+            }
           }
         }
+
+        // Not in top-N — evaluate the post-move position to get a fair cp.
+        if (rank === null) {
+          const after = await analyzeMultiPv(fens[i + 1], ANALYSIS_DEPTH, 1);
+          if (myToken !== reviewRunToken) return;
+          const afterPv = after.pvLines[0];
+          const afterOppCp = pvCp(afterPv);
+          playedCp = -afterOppCp; // flip to mover's POV
+          rank = ANALYSIS_MULTIPV + 1;
+        }
+
+        const cpLoss = Math.max(0, bestCp - playedCp);
+        const score = computeScore(rank, cpLoss);
+        humanScores.push(score);
+
+        const alternatives = before.pvLines.map((pv, j) => ({
+          rank: j + 1,
+          uci: pv.move,
+          san: uciToSan(fens[i], pv.move),
+          cp: pv.cp,
+          mate: pv.mate,
+          line: pv.line || [],
+        }));
+        const bestLine = bestPv ? pvToSanList(fens[i], bestPv.line || [bestPv.move], 6) : [];
+        const explanations = explainMove({
+          fenBefore: fens[i],
+          fenAfter: fens[i + 1],
+          bestPv,
+          rank,
+        });
+
+        if (moveLog[i]) {
+          moveLog[i].cpLoss = cpLoss;
+          moveLog[i].score = score;
+          moveLog[i].rank = rank;
+          moveLog[i].alternatives = alternatives;
+          moveLog[i].bestLine = bestLine;
+          moveLog[i].explanations = explanations;
+        }
+
+        renderHistory();
+        renderSelectedMoveInsight();
       }
 
-      // Not in top-N — evaluate the post-move position to get a fair cp.
-      if (rank === null) {
-        const after = await analyzeMultiPv(fens[i + 1], ANALYSIS_DEPTH, 1);
-        if (myToken !== reviewRunToken) return;
-        const afterPv = after.pvLines[0];
-        const afterOppCp = pvCp(afterPv);
-        playedCp = -afterOppCp; // flip to mover's POV
-        rank = ANALYSIS_MULTIPV + 1;
+      if (myToken !== reviewRunToken) return;
+
+      const avg = (arr) => arr.length ? (arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
+      setReviewStatus(null);
+      if (reviewSummaryPaneEl) {
+        reviewSummaryPaneEl.textContent = humanScores.length
+          ? 'Your average: ' + avg(humanScores).toFixed(2) + ' / 5.00 (' + humanScores.length + ' moves)'
+          : 'No moves to score.';
+        reviewSummaryPaneEl.classList.remove('hidden');
       }
-
-      const cpLoss = Math.max(0, bestCp - playedCp);
-      const score = computeScore(rank, cpLoss);
-      humanScores.push(score);
-
-      // Build an alternatives list from the PVs at this position, annotated
-      // with SAN for display. Stored on moveLog so historical views get it
-      // for free.
-      const alternatives = before.pvLines.map((pv, j) => ({
-        rank: j + 1,
-        uci: pv.move,
-        san: uciToSan(fens[i], pv.move),
-        cp: pv.cp,
-        mate: pv.mate,
-        line: pv.line || [],
-      }));
-      // Engine's best line as SAN, truncated for display.
-      const bestLine = bestPv ? pvToSanList(fens[i], bestPv.line || [bestPv.move], 6) : [];
-      // Heuristic reasons.
-      const explanations = explainMove({
-        fenBefore: fens[i],
-        fenAfter: fens[i + 1],
-        bestPv,
-        rank,
-      });
-
-      if (moveLog[i]) {
-        moveLog[i].cpLoss = cpLoss;
-        moveLog[i].score = score;
-        moveLog[i].rank = rank;
-        moveLog[i].alternatives = alternatives;
-        moveLog[i].bestLine = bestLine;
-        moveLog[i].explanations = explanations;
-      }
-
-      const el = rowEls[i];
-      if (el) {
-        el.textContent = score.toFixed(1);
-        el.classList.remove('pending');
-        el.classList.add(scoreClass(score));
-        el.title = 'rank ' + rank + ' · cp loss ' + Math.round(cpLoss);
-      }
-      renderMoveInsights(insightEls[i], {
-        alternatives, rank,
-        bestLine: rank === 1 ? [] : bestLine,
-        explanations,
-      });
+    } finally {
+      if (myToken === reviewRunToken) analysisInProgress = false;
+      renderHistory();
     }
-
-    if (myToken !== reviewRunToken) return;
-
-    const avg = (arr) => arr.length ? (arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
-    reviewStatusPaneEl.textContent = 'Analysis complete.';
-    reviewSummaryPaneEl.textContent = humanScores.length
-      ? 'Your average: ' + avg(humanScores).toFixed(2) + ' / 5.00 (' + humanScores.length + ' moves)'
-      : 'No moves to score.';
-    reviewSummaryPaneEl.classList.remove('hidden');
-
-    persistAnalysis();
   }
 
   // ---------- HISTORICAL GAME VIEW (reuses the review modal) ----------
@@ -1791,50 +1730,84 @@ export function setupChessApp() {
     reviewModal.classList.add('show');
     reviewSummary.classList.add('hidden');
     reviewSummary.textContent = '';
+    if (modalMoveInsightEl) {
+      modalMoveInsightEl.classList.add('hidden');
+      modalMoveInsightEl.innerHTML = '';
+    }
 
-    const moves = game.moves;
-    const sans = moves.map((m) => m.san);
-    const { rowEls, insightEls } = buildReviewRows(sans, reviewList);
-
+    const moves = game.moves || [];
+    const humanColorOfGame = game.human_color;
     const hasScores = moves.some((m) => m.score != null);
     reviewStatus.textContent = hasScores
-      ? 'Stored analysis'
+      ? 'Stored analysis · click a move for details'
       : 'No analysis stored for this game.';
 
-    for (let i = 0; i < moves.length; i++) {
-      const m = moves[i];
-      const el = rowEls[i];
-      if (!el) continue;
-      if (m.color !== game.human_color) {
-        el.textContent = '·';
-        el.classList.remove('pending');
-        el.classList.add('na');
-        continue;
-      }
-      if (m.score != null) {
-        const score = Number(m.score);
-        el.textContent = score.toFixed(1);
-        el.classList.remove('pending');
-        el.classList.add(scoreClass(score));
-        el.title =
-          'rank ' + m.rank +
-          ' · cp loss ' + Math.round(Number(m.cpLoss)) +
-          ' · ' + (Number(m.timeMs) / 1000).toFixed(1) + 's';
-        renderMoveInsights(insightEls[i], {
-          alternatives: m.alternatives,
-          rank: m.rank,
-          bestLine: m.rank === 1 ? [] : m.bestLine,
-          explanations: m.explanations,
-        });
-      } else {
-        el.textContent = '—';
-        el.classList.remove('pending');
+    let selectedIdx = null;
+
+    function renderModalList() {
+      reviewList.innerHTML = '';
+      for (let i = 0; i < moves.length; i += 2) {
+        const num = document.createElement('div');
+        num.className = 'num';
+        num.textContent = (i / 2 + 1) + '.';
+        reviewList.appendChild(num);
+        reviewList.appendChild(buildModalCell(moves[i], i));
+        reviewList.appendChild(buildModalCell(moves[i + 1], i + 1));
       }
     }
 
+    function buildModalCell(m, idx) {
+      const cell = document.createElement('div');
+      cell.className = 'review-cell';
+      if (!m) return cell;
+      const head = document.createElement('div');
+      head.className = 'review-cell-head';
+      const sanEl = document.createElement('span');
+      sanEl.className = 'san';
+      sanEl.textContent = m.san;
+      head.appendChild(sanEl);
+
+      const scoreEl = document.createElement('span');
+      if (m.color !== humanColorOfGame) {
+        scoreEl.className = 'score na';
+        scoreEl.textContent = '·';
+      } else if (m.score != null) {
+        const score = Number(m.score);
+        scoreEl.className = 'score ' + scoreClass(score);
+        scoreEl.textContent = score.toFixed(1);
+        scoreEl.title =
+          'rank ' + m.rank +
+          ' · cp loss ' + Math.round(Number(m.cpLoss)) +
+          ' · ' + (Number(m.timeMs) / 1000).toFixed(1) + 's';
+      } else {
+        scoreEl.className = 'score na';
+        scoreEl.textContent = '—';
+      }
+      head.appendChild(scoreEl);
+      cell.appendChild(head);
+
+      cell.dataset.idx = String(idx);
+      if (selectedIdx === idx) cell.classList.add('active');
+      cell.addEventListener('click', () => selectModalMove(idx));
+      return cell;
+    }
+
+    function selectModalMove(idx) {
+      selectedIdx = selectedIdx === idx ? null : idx;
+      renderModalList();
+      if (selectedIdx == null) {
+        modalMoveInsightEl.classList.add('hidden');
+        modalMoveInsightEl.innerHTML = '';
+      } else {
+        renderHistoricalInsightInto(modalMoveInsightEl, moves[selectedIdx], humanColorOfGame);
+      }
+    }
+
+    renderModalList();
+
     if (hasScores) {
       const hm = moves
-        .filter((m) => m.color === game.human_color && m.score != null)
+        .filter((m) => m.color === humanColorOfGame && m.score != null)
         .map((m) => Number(m.score));
       const avg = hm.reduce((s, v) => s + v, 0) / hm.length;
       reviewSummary.textContent =
@@ -1843,20 +1816,92 @@ export function setupChessApp() {
     }
   }
 
+  function renderHistoricalInsightInto(container, m, humanColorOfGame) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!m || m.color !== humanColorOfGame || m.score == null) {
+      container.classList.add('hidden');
+      return;
+    }
+    const score = Number(m.score);
+    const rank = m.rank ?? null;
+
+    const head = document.createElement('div');
+    head.className = 'mi-head';
+    const sanEl = document.createElement('span');
+    sanEl.className = 'mi-san';
+    sanEl.textContent = m.san;
+    head.appendChild(sanEl);
+    const scoreEl = document.createElement('span');
+    scoreEl.className = 'score ' + scoreClass(score);
+    scoreEl.textContent = score.toFixed(1);
+    head.appendChild(scoreEl);
+    if (rank != null) {
+      const meta = document.createElement('span');
+      meta.className = 'mi-meta';
+      meta.textContent = 'rank ' + rank + ' · cp loss ' + Math.round(Number(m.cpLoss) || 0);
+      head.appendChild(meta);
+    }
+    container.appendChild(head);
+
+    const stronger = (m.alternatives || []).filter(
+      (a) => rank == null ? false : Number(a.rank) < rank
+    );
+    if (stronger.length) {
+      const altRow = document.createElement('div');
+      altRow.className = 'mi-row';
+      const label = document.createElement('span');
+      label.className = 'mi-label';
+      label.textContent = 'Better:';
+      altRow.appendChild(label);
+      stronger.forEach((a, i) => {
+        if (i > 0) altRow.appendChild(document.createTextNode(' · '));
+        const span = document.createElement('span');
+        span.className = 'mi-san-text';
+        span.textContent = a.san || a.uci || '?';
+        altRow.appendChild(span);
+      });
+      container.appendChild(altRow);
+    }
+
+    if (rank !== 1 && m.bestLine && m.bestLine.length) {
+      const lineRow = document.createElement('div');
+      lineRow.className = 'mi-row';
+      const label = document.createElement('span');
+      label.className = 'mi-label';
+      label.textContent = 'Line:';
+      lineRow.appendChild(label);
+      const moves = document.createElement('span');
+      moves.className = 'mi-san-text';
+      moves.textContent = m.bestLine.join(' ');
+      lineRow.appendChild(moves);
+      container.appendChild(lineRow);
+    }
+
+    if (m.explanations && m.explanations.length) {
+      const reason = document.createElement('div');
+      reason.className = 'mi-row mi-reason';
+      reason.textContent = m.explanations.join(' ');
+      container.appendChild(reason);
+    }
+
+    if (rank === 1 && (!m.explanations || !m.explanations.length)) {
+      const ok = document.createElement('div');
+      ok.className = 'mi-row mi-empty';
+      ok.textContent = 'Engine\'s top choice.';
+      container.appendChild(ok);
+    }
+
+    container.classList.remove('hidden');
+  }
+
   const history = setupHistory({ onGameClick: showHistoricalGame });
   document.getElementById('history-btn').addEventListener('click', () => history.open());
   document.getElementById('history-close').addEventListener('click', () => history.close());
 
   gameoverReviewBtn.addEventListener('click', () => { reviewGame(); });
   reviewCloseBtn.addEventListener('click', () => {
-    reviewRunToken++; // cancel any in-flight analysis
     reviewModal.classList.remove('show');
-  });
-  reviewBackBtn.addEventListener('click', () => {
-    // Step out of review-pane; keep any in-flight analysis running so it
-    // finishes in the background and the scores get persisted.
-    exitPreview();
-    showMovesPane();
   });
   previewResumeBtn.addEventListener('click', exitPreview);
 

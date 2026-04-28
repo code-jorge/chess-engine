@@ -15,15 +15,6 @@ export async function saveGame(game) {
   return handle(res);
 }
 
-export async function updateGameAnalysis(id, moves) {
-  const res = await fetch('/api/games?id=' + encodeURIComponent(id), {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ moves }),
-  });
-  return handle(res);
-}
-
 export async function fetchMonth(yyyyMm) {
   const res = await fetch('/api/games?month=' + encodeURIComponent(yyyyMm));
   return handle(res);
