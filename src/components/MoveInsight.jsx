@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import styles from './MoveInsight.module.css';
-import { scoreClass } from '../utils/chess.js';
+import { pieceFromSan, scoreClass } from '../utils/chess.js';
+import PieceIcon from './PieceIcon.jsx';
 
 const SCORE_CLS = {
   best: styles.scoreBest, good: styles.scoreGood, ok: styles.scoreOk,
@@ -16,35 +17,44 @@ export function ScoreBadge({ score, className = '' }) {
   );
 }
 
+function otherColor(c) { return c === 'w' ? 'b' : 'w'; }
+
 export default function MoveInsight({ move, humanColor }) {
   if (!move || move.color !== humanColor || move.score == null) return null;
 
   const rank = move.rank ?? null;
+  const moveColor = move.color;
+
   const stronger = (move.alternatives || []).filter(
-    (a) => rank == null ? false : Number(a.rank) < rank
+    (a) => rank == null ? false : Number(a.rank) < rank,
   );
-  const showLine = rank !== 1 && move.bestLine && move.bestLine.length;
-  const showReason = move.explanations && move.explanations.length;
+
+  // Coerce truthy/falsy values to booleans — JSX renders the number 0
+  // when these end up as `0` from `[].length` checks.
+  const showStronger = stronger.length > 0;
+  const showLine = !!(rank !== 1 && move.bestLine && move.bestLine.length > 0);
+  const showReason = !!(move.explanations && move.explanations.length > 0);
   const showTopChoice = rank === 1 && !showReason;
 
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
+        <PieceIcon type={pieceFromSan(move.san)} color={moveColor} />
         <span className={styles.san}>{move.san}</span>
-        <ScoreBadge score={move.score} />
-        {rank != null && (
-          <span className={styles.meta}>
-            rank {rank} · cp loss {Math.round(Number(move.cpLoss) || 0)}
-          </span>
-        )}
+        <div className={styles.headRight}>
+          {rank != null && <span className={styles.rank}>#{rank}</span>}
+          <ScoreBadge score={move.score} />
+        </div>
       </div>
 
-      {stronger.length > 0 && (
+      {showStronger && (
         <div className={styles.row}>
           <span className={styles.label}>Better:</span>
           {stronger.map((a, i) => (
             <Fragment key={i}>
-              {i > 0 && ' · '}
+              {i > 0 && <span className={styles.sep}> · </span>}
+              <span className={styles.altRank}>#{a.rank}</span>
+              <PieceIcon type={pieceFromSan(a.san)} color={moveColor} />
               <span className={styles.sanText}>{a.san || a.uci || '?'}</span>
             </Fragment>
           ))}
@@ -54,7 +64,16 @@ export default function MoveInsight({ move, humanColor }) {
       {showLine && (
         <div className={styles.row}>
           <span className={styles.label}>Line:</span>
-          <span className={styles.sanText}>{move.bestLine.join(' ')}</span>
+          {move.bestLine.map((san, i) => {
+            const c = i % 2 === 0 ? moveColor : otherColor(moveColor);
+            return (
+              <Fragment key={i}>
+                {i > 0 && <span className={styles.sep}> </span>}
+                <PieceIcon type={pieceFromSan(san)} color={c} />
+                <span className={styles.sanText}>{san}</span>
+              </Fragment>
+            );
+          })}
         </div>
       )}
 

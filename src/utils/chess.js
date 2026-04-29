@@ -49,3 +49,13 @@ export function scoreClass(score) {
   if (score >= 1.0) return 'mistake';
   return 'blunder';
 }
+
+// Determine the moving piece type from SAN. Castling moves the king;
+// SAN starting with N/B/R/Q/K names that piece; everything else is a pawn.
+export function pieceFromSan(san) {
+  if (!san) return null;
+  if (san.startsWith('O-O')) return 'k';
+  const c = san[0];
+  if (c === 'N' || c === 'B' || c === 'R' || c === 'Q' || c === 'K') return c.toLowerCase();
+  return 'p';
+}

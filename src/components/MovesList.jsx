@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import styles from './MovesList.module.css';
-import { scoreClass } from '../utils/chess.js';
+import { pieceFromSan, scoreClass } from '../utils/chess.js';
+import PieceIcon from './PieceIcon.jsx';
 
 const SCORE_CLS = {
   best:    styles.scoreBest,
@@ -47,10 +48,7 @@ function MoveCell({ san, idx, meta, humanColor, active, analysisInProgress, onCl
     if (meta.score != null) {
       const cls = SCORE_CLS[scoreClass(Number(meta.score))];
       badge = (
-        <span
-          className={`${styles.score} ${cls || ''}`}
-          title={'rank ' + meta.rank + ' · cp loss ' + Math.round(meta.cpLoss)}
-        >
+        <span className={`${styles.score} ${cls || ''}`} title={'rank ' + meta.rank}>
           {Number(meta.score).toFixed(1)}
         </span>
       );
@@ -64,9 +62,15 @@ function MoveCell({ san, idx, meta, humanColor, active, analysisInProgress, onCl
     active && styles.active,
   ].filter(Boolean).join(' ');
 
+  // White moves at odd plies, black at even (1-indexed).
+  const color = meta ? meta.color : (idx % 2 === 1 ? 'w' : 'b');
+
   return (
     <div className={cls} onClick={() => onClick(idx)}>
-      <span className={styles.san}>{san}</span>
+      <span className={styles.san}>
+        <PieceIcon type={pieceFromSan(san)} color={color} />
+        {san}
+      </span>
       {badge}
     </div>
   );
