@@ -15,6 +15,7 @@
     "chess.js": "^0.13.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-router-dom": "^7.14.2",
     "stockfish": "^11.0.0"
   },
   "devDependencies": {

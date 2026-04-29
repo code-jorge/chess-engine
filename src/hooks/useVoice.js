@@ -7,7 +7,7 @@ export function useVoice({ lang, isGameOver, isPreviewing, pendingPromotion, att
   const [supported, setSupported] = useState(true);
   const [active, setActive] = useState(false);
   const [listening, setListening] = useState(false);
-  const [statusText, setStatusText] = useState('Voice idle');
+  const [statusText, setStatusText] = useState('Voice recognition disabled');
 
   // Stable refs so SR handlers see fresh values.
   const langRef = useRef(lang);

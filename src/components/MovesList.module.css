@@ -1,0 +1,53 @@
+.list {
+  flex: 1;
+  min-height: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr;
+  gap: 3px 8px;
+  align-content: start;
+}
+.num {
+  color: var(--muted);
+  text-align: right;
+  padding-right: 4px;
+  align-self: center;
+}
+.move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  min-height: 22px;
+}
+.empty { background: transparent; padding: 0; min-height: 0; }
+.clickable { cursor: pointer; transition: background 0.1s; }
+.clickable:hover { background: var(--panel-2); }
+.active {
+  background: rgba(74, 144, 226, 0.3);
+  outline: 1px solid var(--accent);
+}
+.san { font-weight: 500; color: var(--text); }
+.score {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  color: #111;
+  min-width: 22px;
+  text-align: center;
+  line-height: 1.4;
+}
+.scorePending { background: #5a5a5e; color: var(--muted); font-weight: 400; }
+.scoreBest    { background: var(--score-best); }
+.scoreGood    { background: var(--score-good); }
+.scoreOk      { background: var(--score-ok); color: #222; }
+.scoreInacc   { background: var(--score-inacc); }
+.scoreMistake { background: var(--score-mistake); }
+.scoreBlunder { background: var(--score-blunder); color: #fff; }

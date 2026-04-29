@@ -1,16 +1,29 @@
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import BishopLogo from './BishopLogo.jsx';
 import styles from './TopBar.module.css';
 
-export default function TopBar({ onNewGame, onHistory }) {
+export default function TopBar() {
+  const navigate = useNavigate();
   return (
     <header className={styles.bar}>
-      <div className={styles.brand}>
+      <Link to="/" className={styles.brand}>
         <BishopLogo size={28} />
         <span className={styles.brandTitle}>Voice Chess</span>
-      </div>
+      </Link>
       <nav className={styles.nav}>
-        <button type="button" className={styles.primary} onClick={onNewGame}>New Game</button>
-        <button type="button" onClick={onHistory}>History</button>
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => navigate('/?new=1')}
+        >
+          New Game
+        </button>
+        <NavLink
+          to="/history"
+          className={({ isActive }) => `${styles.linkBtn} ${isActive ? styles.active : ''}`}
+        >
+          History
+        </NavLink>
       </nav>
     </header>
   );

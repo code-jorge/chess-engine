@@ -19,10 +19,12 @@
   font-family: inherit;
   min-height: 36px;
 }
-.panel button:hover,
+.panel button:hover:not(:disabled),
 .panel select:hover { background: #4a4a4d; }
+.panel button:disabled { opacity: 0.5; cursor: not-allowed; }
 .panel button.primary { background: var(--accent); border-color: var(--accent); }
-.panel button.primary:hover { background: #5a9ef2; }
+.panel button.primary:hover:not(:disabled) { background: #5a9ef2; }
+.panel button.primary:disabled { background: var(--accent); border-color: var(--accent); }
 .panel button.listening {
   background: #d9534f;
   border-color: #d9534f;
@@ -126,60 +128,6 @@
 
 .saved { color: #8bc34a; font-size: 0.8rem; align-self: center; }
 .saveError { color: var(--error); font-size: 0.8rem; align-self: center; }
-
-.moves {
-  flex: 1;
-  min-height: 0;
-  max-height: 320px;
-  overflow-y: auto;
-  font-family: "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.85rem;
-  display: grid;
-  grid-template-columns: 32px 1fr 1fr;
-  gap: 3px 8px;
-  align-content: start;
-}
-.movesNum {
-  color: var(--muted);
-  text-align: right;
-  padding-right: 4px;
-  align-self: center;
-}
-.move {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  min-height: 22px;
-}
-.moveEmpty { background: transparent; padding: 0; min-height: 0; }
-.moveClickable { cursor: pointer; transition: background 0.1s; }
-.moveClickable:hover { background: var(--panel-2); }
-.moveActive {
-  background: rgba(74, 144, 226, 0.3);
-  outline: 1px solid var(--accent);
-}
-.moveSan { font-weight: 500; color: var(--text); }
-.moveScore {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  padding: 0 5px;
-  border-radius: 3px;
-  font-size: 0.7rem;
-  color: #111;
-  min-width: 22px;
-  text-align: center;
-  line-height: 1.4;
-}
-.moveScorePending { background: #5a5a5e; color: var(--muted); font-weight: 400; }
-.moveScoreBest    { background: var(--score-best); }
-.moveScoreGood    { background: var(--score-good); }
-.moveScoreOk      { background: var(--score-ok); color: #222; }
-.moveScoreInacc   { background: var(--score-inacc); }
-.moveScoreMistake { background: var(--score-mistake); }
-.moveScoreBlunder { background: var(--score-blunder); color: #fff; }
 
 .actions {
   display: flex;

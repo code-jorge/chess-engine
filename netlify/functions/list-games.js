@@ -1,11 +1,12 @@
 import { db } from './_db.js';
 
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+
 export default async (req) => {
   try {
     const url = new URL(req.url);
     const id = url.searchParams.get('id');
-    const month = url.searchParams.get('month');
-    const date = url.searchParams.get('date');
 
     if (id) {
       const games = await db.sql`SELECT * FROM games WHERE id = ${Number(id)}`;
@@ -33,38 +34,30 @@ export default async (req) => {
       });
     }
 
-    if (month) {
-      if (!/^\d{4}-\d{2}$/.test(month)) {
-        return Response.json({ error: 'bad month' }, { status: 400 });
-      }
-      const start = month + '-01';
-      const rows = await db.sql`
-        SELECT TO_CHAR(DATE(played_at), 'YYYY-MM-DD') AS day,
-               COUNT(*)::int AS count
-        FROM games
-        WHERE played_at >= ${start}::date
-          AND played_at < (${start}::date + INTERVAL '1 month')
-        GROUP BY DATE(played_at)
-        ORDER BY DATE(played_at)
-      `;
-      return Response.json(rows);
-    }
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, parseInt(url.searchParams.get('pageSize') || String(DEFAULT_PAGE_SIZE), 10)),
+    );
+    const offset = (page - 1) * pageSize;
 
-    if (date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        return Response.json({ error: 'bad date' }, { status: 400 });
-      }
-      const rows = await db.sql`
-        SELECT id, played_at, human_color, result, winner_color,
-               total_duration_ms, difficulty
-        FROM games
-        WHERE DATE(played_at) = ${date}::date
-        ORDER BY played_at ASC
-      `;
-      return Response.json(rows);
-    }
+    const [{ total }] = await db.sql`SELECT COUNT(*)::int AS total FROM games`;
+    const items = await db.sql`
+      SELECT id, played_at, human_color, result, winner_color,
+             total_duration_ms, difficulty
+      FROM games
+      ORDER BY played_at DESC
+      LIMIT ${pageSize}
+      OFFSET ${offset}
+    `;
 
-    return Response.json({ error: 'query param required: id, month, or date' }, { status: 400 });
+    return Response.json({
+      items,
+      total,
+      page,
+      pageSize,
+      hasMore: offset + items.length < total,
+    });
   } catch (err) {
     console.error('list-games error', err);
     return Response.json({ error: String(err?.message || err) }, { status: 500 });

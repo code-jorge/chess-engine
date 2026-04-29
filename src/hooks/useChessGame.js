@@ -170,6 +170,49 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     bump();
   }, [bump, humanColor]);
 
+  // Replay a saved game into the hook so the same Board / preview / insight
+  // components can drive a historical viewer.
+  const loadGame = useCallback((data) => {
+    if (!data || !Array.isArray(data.moves)) return;
+    const ch = new Chess();
+    for (const m of data.moves) {
+      try { ch.move({ from: m.from, to: m.to, promotion: m.promotion || undefined }); }
+      catch (_) { break; }
+    }
+    chessRef.current = ch;
+    previewChessRef.current = null;
+    moveStartTsRef.current = Date.now();
+    gameStartTsRef.current = data.played_at ? new Date(data.played_at).getTime() : Date.now();
+    const color = data.human_color || 'w';
+    setHumanColor(color);
+    setOrientation(color);
+    if (typeof data.difficulty === 'number') setDifficulty(data.difficulty);
+    const verbose = ch.history({ verbose: true });
+    const last = verbose[verbose.length - 1];
+    setState({
+      selectedSquare: null,
+      pendingPromotion: null,
+      lastMove: last ? { from: last.from, to: last.to } : null,
+      thinking: false,
+      // Resigned games end with result === 'engine' but no checkmate.
+      resigned: data.result === 'engine' && !ch.in_checkmate(),
+      moveLog: data.moves.map((m) => ({
+        san: m.san,
+        color: m.color,
+        from: m.from,
+        to: m.to,
+        promotion: m.promotion || null,
+        timeMs: Number(m.timeMs) || 0,
+        cpLoss: m.cpLoss != null ? Number(m.cpLoss) : null,
+        score: m.score != null ? Number(m.score) : null,
+        rank: m.rank != null ? Number(m.rank) : null,
+      })),
+      previewIdx: null,
+      humanColor: color,
+    });
+    bump();
+  }, [bump]);
+
   const undoLast = useCallback(() => {
     if (isPreviewing || state.thinking) return;
     if (!chess.history().length) return;
@@ -249,6 +292,7 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     previewNext,
     previewPrev,
     newGame,
+    loadGame,
     undoLast,
     surrender,
     updateAnalysis,
@@ -259,6 +303,6 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     setSelectedSquare, setThinking, setPendingPromotion,
     attemptMove, completePromotion, applyEngineMove,
     enterPreview, exitPreview, previewNext, previewPrev,
-    newGame, undoLast, surrender, updateAnalysis, gameResult,
+    newGame, loadGame, undoLast, surrender, updateAnalysis, gameResult,
   ]);
 }

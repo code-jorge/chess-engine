@@ -15,17 +15,13 @@ export async function saveGame(game) {
   return handle(res);
 }
 
-export async function fetchMonth(yyyyMm) {
-  const res = await fetch('/api/games?month=' + encodeURIComponent(yyyyMm));
-  return handle(res);
-}
-
-export async function fetchDay(yyyyMmDd) {
-  const res = await fetch('/api/games?date=' + encodeURIComponent(yyyyMmDd));
-  return handle(res);
-}
-
 export async function fetchGame(id) {
   const res = await fetch('/api/games?id=' + encodeURIComponent(id));
+  return handle(res);
+}
+
+export async function fetchGamesPage({ page = 1, pageSize = 20 } = {}) {
+  const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  const res = await fetch('/api/games?' + qs);
   return handle(res);
 }

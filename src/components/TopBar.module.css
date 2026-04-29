@@ -16,6 +16,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  text-decoration: none;
+  color: inherit;
 }
 .brand svg { flex-shrink: 0; }
 .brandTitle {
@@ -42,3 +44,20 @@
 .nav button:hover { background: #4a4a4d; }
 .primary { background: var(--accent) !important; border-color: var(--accent) !important; }
 .primary:hover { background: #5a9ef2 !important; }
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.88rem;
+  padding: 7px 14px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  min-height: 36px;
+  text-decoration: none;
+}
+.linkBtn:hover { background: #4a4a4d; }
+.linkBtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
