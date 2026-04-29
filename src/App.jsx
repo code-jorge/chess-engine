@@ -1,192 +1,370 @@
-import { useEffect, useRef } from 'react';
-import { setupChessApp } from './chess-app.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-function BishopLogo({ size = 28 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-    >
-      <g fill="#f0d9b5" stroke="#1a1a1a" strokeWidth="1.6" strokeLinejoin="round">
-        <path d="M32 10c-3.2 0-5.8 2.6-5.8 5.8 0 1.6.6 3 1.7 4-3.5 2.4-5.9 6.4-5.9 11 0 2.4.7 4.6 1.9 6.4H40.1c1.2-1.8 1.9-4 1.9-6.4 0-4.6-2.4-8.6-5.9-11 1.1-1 1.7-2.4 1.7-4C37.8 12.6 35.2 10 32 10z" />
-        <path d="M22 37.5h20l-2 6.5H24l-2-6.5z" />
-        <path d="M20 47h24v4H20z" />
-        <path d="M18 54h28v4H18z" />
-      </g>
-      <path d="M29 22h6" stroke="#1a1a1a" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M32 18v8" stroke="#1a1a1a" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
+import TopBar from './components/TopBar.jsx';
+import Board from './components/Board.jsx';
+import CapturedRow from './components/CapturedRow.jsx';
+import MoveInsight from './components/MoveInsight.jsx';
+import SidePanel from './components/SidePanel.jsx';
+import PromoteModal from './components/PromoteModal.jsx';
+import GameoverModal from './components/GameoverModal.jsx';
+import HistoryModal from './components/HistoryModal.jsx';
+import NewGameModal from './components/NewGameModal.jsx';
+import ReviewModal from './components/ReviewModal.jsx';
+
+import { useChessGame } from './hooks/useChessGame.js';
+import { useEngine } from './hooks/useEngine.js';
+import { useAnalysisEngine } from './hooks/useAnalysisEngine.js';
+import { useGameReview } from './hooks/useGameReview.js';
+import { useVoice } from './hooks/useVoice.js';
+import { useAudio } from './hooks/useAudio.js';
+import { useBoardDrag } from './hooks/useBoardDrag.js';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts.js';
+
+import { collectCaptures, materialValue } from './utils/chess.js';
+import { LANGUAGES, OPPONENTS } from './utils/constants.js';
+import { saveGame } from './api.js';
+import { statusText as buildStatusText } from './utils/status.js';
+
+import './styles/tokens.css';
+import layout from './components/Layout.module.css';
+
+const ERROR_MS = 2200;
 
 export default function App() {
-  const rootRef = useRef(null);
-  const didInit = useRef(false);
+  const game = useChessGame();
+  const audio = useAudio();
+  const analysisEngine = useAnalysisEngine();
 
+  const review = useGameReview({
+    chess: game.chess,
+    moveLog: game.moveLog,
+    humanColor: game.humanColor,
+    analysisEngine,
+    updateAnalysis: game.updateAnalysis,
+  });
+
+  // ---------- modal / review state ----------
+  const [newGameOpen, setNewGameOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [gameoverOpen, setGameoverOpen] = useState(false);
+  const [reviewGameId, setReviewGameId] = useState(null);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+
+  // ---------- voice ----------
+  const [lang, setLang] = useState('en-US');
+
+  const tryMove = useCallback((from, to, promotion) => {
+    const r = game.attemptMove(from, to, promotion);
+    if (r.ok) audio.playMoveSound(r.isCapture);
+    else if (r.error) flashError(r.error);
+    return r;
+  }, [game, audio]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const completePromotion = useCallback((piece) => {
+    const r = game.completePromotion(piece);
+    if (r.ok) audio.playMoveSound(r.isCapture);
+    return r;
+  }, [game, audio]);
+
+  const voice = useVoice({
+    lang,
+    isGameOver: game.isGameOver,
+    isPreviewing: game.isPreviewing,
+    pendingPromotion: game.pendingPromotion,
+    attemptMove: tryMove,
+    completePromotion,
+  });
+
+  // ---------- engine (opponent) ----------
+  const engine = useEngine({
+    chess: game.chess,
+    humanColor: game.humanColor,
+    difficulty: game.difficulty,
+    isGameOver: game.isGameOver,
+    onBestMove: useCallback((uci) => {
+      game.setThinking(false);
+      if (!uci) return;
+      const r = game.applyEngineMove(uci);
+      if (r) audio.playMoveSound(r.isCapture);
+    }, [game, audio]),
+    onFallback: useCallback((uci) => {
+      game.setThinking(false);
+      const r = game.applyEngineMove(uci);
+      if (r) audio.playMoveSound(r.isCapture);
+    }, [game, audio]),
+  });
+
+  // ---------- post-move orchestration ----------
+  // Save is explicit — only triggered by the Save Game button, never automatic.
+  const onSaveGame = useCallback(async () => {
+    if (saveStatus === 'saving' || saveStatus === 'saved') return;
+    setSaveStatus('saving');
+    const { result, winnerColor } = game.gameResult();
+    const payload = {
+      playedAt: new Date(game.gameStartTsRef.current).toISOString(),
+      humanColor: game.humanColor,
+      result,
+      winnerColor,
+      totalDurationMs: Math.max(0, Date.now() - game.gameStartTsRef.current),
+      difficulty: game.difficulty,
+      moves: game.moveLog,
+    };
+    try {
+      await saveGame(payload);
+      setSaveStatus('saved');
+    } catch (err) {
+      console.warn('Could not save game', err);
+      setSaveStatus('error');
+    }
+  }, [saveStatus, game]);
+
+  // After every state change (move applied, surrender, new game, etc.).
   useEffect(() => {
-    if (didInit.current) return;
-    didInit.current = true;
-    setupChessApp(rootRef.current);
-  }, []);
+    if (game.isGameOver) {
+      setGameoverOpen(true);
+      if (voice.active) voice.toggle();
+      return;
+    }
+    if (!game.isPreviewing && game.chess.turn() !== game.humanColor && !game.thinking && !game.pendingPromotion) {
+      game.setThinking(true);
+      const id = setTimeout(() => engine.requestMove(), 180);
+      return () => clearTimeout(id);
+    }
+  }, [game.version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- error overlay (temporary status) ----------
+  const [errorText, setErrorText] = useState(null);
+  const errorTimerRef = useRef(null);
+  function flashError(msg) {
+    setErrorText(msg);
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    errorTimerRef.current = setTimeout(() => setErrorText(null), ERROR_MS);
+  }
+  useEffect(() => () => clearTimeout(errorTimerRef.current), []);
+
+  // ---------- drag-and-drop ----------
+  const drag = useBoardDrag({
+    chess: game.chess,
+    humanColor: game.humanColor,
+    isPreviewing: game.isPreviewing,
+    pendingPromotion: game.pendingPromotion,
+    thinking: game.thinking,
+    isGameOver: game.isGameOver,
+    setSelectedSquare: game.setSelectedSquare,
+    attemptMove: tryMove,
+    unlock: audio.unlock,
+  });
+
+  // ---------- click-to-move ----------
+  const onSquareClick = useCallback((sq) => {
+    if (drag.shouldSuppressClick()) return;
+    audio.unlock();
+    if (game.isPreviewing) return;
+    if (game.pendingPromotion) return;
+    if (game.thinking) return;
+    if (game.chess.turn() !== game.humanColor) return;
+    if (game.isGameOver) return;
+
+    const piece = game.chess.get(sq);
+    if (game.selectedSquare === null) {
+      if (piece && piece.color === game.humanColor) game.setSelectedSquare(sq);
+      return;
+    }
+    if (sq === game.selectedSquare) {
+      game.setSelectedSquare(null);
+      return;
+    }
+    if (piece && piece.color === game.humanColor) {
+      game.setSelectedSquare(sq);
+      return;
+    }
+    tryMove(game.selectedSquare, sq);
+  }, [drag, audio, game, tryMove]);
+
+  // ---------- preview navigation (with sound) ----------
+  const enterPreview = useCallback((idx) => {
+    const r = game.enterPreview(idx);
+    if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+  }, [game, audio]);
+
+  const previewNext = useCallback(() => {
+    if (game.previewIdx === null) return;
+    enterPreview(game.previewIdx + 1);
+  }, [game.previewIdx, enterPreview]);
+
+  const previewPrev = useCallback(() => {
+    const total = game.chess.history().length;
+    if (game.previewIdx === null) return enterPreview(total - 1);
+    if (game.previewIdx === 0) return;
+    enterPreview(game.previewIdx - 1);
+  }, [game.previewIdx, game.chess, enterPreview]);
+
+  useKeyboardShortcuts({
+    isPreviewing: game.isPreviewing,
+    onPrev: previewPrev,
+    onNext: previewNext,
+    onEsc: game.exitPreview,
+  });
+
+  // ---------- captured material ----------
+  const captured = useMemo(() => collectCaptures(game.view), [game.view, game.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const matDiff = materialValue(captured.w) - materialValue(captured.b); // >0 white ahead
+
+  const bottomOwner = game.orientation;
+  const topOwner = game.orientation === 'w' ? 'b' : 'w';
+  const bottomDiff = bottomOwner === 'w' ? matDiff : -matDiff;
+  const topDiff = -bottomDiff;
+
+  // ---------- new game flow ----------
+  const startNewGame = useCallback(({ oppIdx, side }) => {
+    const opp = OPPONENTS[oppIdx];
+    const nextDiff = opp ? opp.elo : game.difficulty;
+    const nextColor = side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : side;
+    review.cancel();
+    game.newGame({ humanColor: nextColor, difficulty: nextDiff });
+    engine.notifyNewGame();
+    analysisEngine.newGame();
+    setSaveStatus('idle');
+    setReviewMode(false);
+    setNewGameOpen(false);
+    setGameoverOpen(false);
+  }, [game, engine, analysisEngine, review]);
+
+  const onSurrender = useCallback(() => {
+    if (game.isGameOver) return;
+    if (!game.chess.history().length) return;
+    if (voice.active) voice.toggle();
+    game.surrender();
+  }, [game, voice]);
+
+  const onUndo = useCallback(() => {
+    game.undoLast();
+  }, [game]);
+
+  const onReviewGame = useCallback(() => {
+    setGameoverOpen(false);
+    setReviewMode(true);
+    review.review();
+  }, [review]);
+
+  const onPickHistoricalGame = useCallback((id) => {
+    setHistoryOpen(false);
+    setReviewGameId(id);
+    review.cancel();
+  }, [review]);
+
+  // ---------- derived UI ----------
+  const moves = game.chess.history();
+  const totalMoves = moves.length;
+
+  const statusError = !!errorText;
+  const statusTextValue = errorText || buildStatusText({
+    view: game.view,
+    isPreviewing: game.isPreviewing,
+    resigned: game.resigned,
+    humanColor: game.humanColor,
+    thinking: game.thinking,
+  });
+
+  const selectedMove = game.previewIdx ? game.moveLog[game.previewIdx - 1] : null;
+
+  const onLangChange = useCallback((next) => {
+    setLang(next);
+    voice.setStatusText('Language: ' + LANGUAGES[next].name);
+  }, [voice]);
 
   return (
-    <div ref={rootRef}>
-      <header className="top-bar">
-        <div className="brand">
-          <BishopLogo size={28} />
-          <span className="brand-title">Voice Chess</span>
-        </div>
-        <nav className="top-nav">
-          <button id="new-game">New Game</button>
-          <button id="history-btn">History</button>
-        </nav>
-      </header>
+    <>
+      <TopBar onNewGame={() => setNewGameOpen(true)} onHistory={() => setHistoryOpen(true)} />
 
-      <div className="app">
-        <div className="main">
-          <div className="board-wrap">
-            <div className="captured-row" id="captured-top">
-              <div className="captured-pieces" id="captured-top-pieces"></div>
-              <div className="material-adv" id="material-adv-top"></div>
-            </div>
-            <div className="board" id="board"></div>
-            <div className="captured-row" id="captured-bottom">
-              <div className="captured-pieces" id="captured-bottom-pieces"></div>
-              <div className="material-adv" id="material-adv-bottom"></div>
-            </div>
-            <div className="move-insight hidden" id="move-insight"></div>
+      <div className={layout.app}>
+        <div className={layout.main}>
+          <div className={layout.boardWrap}>
+            <CapturedRow pieces={captured[topOwner]} ownerColor={topOwner} advantage={topDiff} />
+            <Board
+              view={game.view}
+              orientation={game.orientation}
+              selectedSquare={game.selectedSquare}
+              lastMove={game.lastMove}
+              isPreviewing={game.isPreviewing}
+              drag={drag.drag}
+              dragOverSquare={drag.dragOverSquare}
+              onSquarePointerDown={drag.onSquarePointerDown}
+              onSquareClick={onSquareClick}
+            />
+            <CapturedRow pieces={captured[bottomOwner]} ownerColor={bottomOwner} advantage={bottomDiff} />
+            {game.isPreviewing && selectedMove && (
+              <MoveInsight move={selectedMove} humanColor={game.humanColor} />
+            )}
           </div>
-          <div className="panel">
-            <div className="status" id="status">White to move</div>
 
-            <div className="voice-group">
-              <label className="voice-lang">
-                <span className="sr-only">Voice language</span>
-                <select id="language" aria-label="Voice language"></select>
-              </label>
-              <button id="voice" className="primary">🎤 Voice</button>
-              <button
-                id="voice-hint"
-                className="voice-hint"
-                type="button"
-                aria-label="Voice command help"
-                title={'Say the from-square and the to-square, e.g. "e2 e4". '
-                  + 'For promotion, add the piece: "e7 e8 queen".'}
-              >
-                ?
-              </button>
-            </div>
-
-            <div className="voice-status" id="voice-status">Voice idle</div>
-
-            <div className="preview-banner hidden" id="preview-banner">
-              <span className="preview-label">Preview · <span id="preview-pos">—</span></span>
-              <button id="preview-resume">Resume</button>
-            </div>
-
-            <div className="pane moves-pane" id="moves-pane">
-              <div className="pane-header">
-                <h3>Moves</h3>
-              </div>
-              <div className="review-status hidden" id="review-status-pane"></div>
-              <div className="review-summary hidden" id="review-summary-pane"></div>
-              <div className="history" id="history"></div>
-            </div>
-
-            <div className="panel-actions">
-              <button id="undo">Undo</button>
-              <button id="surrender">Surrender</button>
-            </div>
-          </div>
+          <SidePanel
+            statusText={statusTextValue}
+            statusError={statusError}
+            lang={lang}
+            onLangChange={onLangChange}
+            voiceSupported={voice.supported}
+            voiceActive={voice.active}
+            voiceListening={voice.listening}
+            voiceStatus={voice.statusText}
+            onVoiceToggle={voice.toggle}
+            isPreviewing={game.isPreviewing}
+            previewIdx={game.previewIdx}
+            totalMoves={totalMoves}
+            onResume={game.exitPreview}
+            reviewStatus={review.status}
+            moves={moves}
+            moveLog={game.moveLog}
+            humanColor={game.humanColor}
+            analysisInProgress={review.inProgress}
+            onMoveClick={enterPreview}
+            reviewMode={reviewMode}
+            saveStatus={saveStatus}
+            onSaveGame={onSaveGame}
+            onUndo={onUndo}
+            undoDisabled={game.isPreviewing || game.thinking || moves.length === 0}
+            onSurrender={onSurrender}
+            surrenderDisabled={game.isGameOver || moves.length === 0 || game.isPreviewing}
+          />
         </div>
       </div>
 
-      <div className="modal-overlay" id="promote-modal">
-        <div className="modal">
-          <h2 id="promote-title">Promote to</h2>
-          <div className="promote-choices" id="promote-choices"></div>
-          <p style={{ fontSize: '0.8rem' }}>You can also say "queen", "rook", "bishop", or "knight".</p>
-        </div>
-      </div>
+      <PromoteModal
+        open={!!game.pendingPromotion}
+        humanColor={game.humanColor}
+        onChoose={(piece) => completePromotion(piece)}
+      />
 
-      <div className="modal-overlay" id="gameover-modal">
-        <div className="modal">
-          <h2 id="gameover-title">Game over</h2>
-          <p id="gameover-text"></p>
-          <div className="modal-actions">
-            <button className="ok secondary" id="gameover-review">Review Game</button>
-            <button className="ok" id="gameover-close">New Game</button>
-          </div>
-        </div>
-      </div>
+      <GameoverModal
+        open={gameoverOpen}
+        chess={game.chess}
+        humanColor={game.humanColor}
+        resigned={game.resigned}
+        onReview={onReviewGame}
+        onNewGame={() => { setGameoverOpen(false); setNewGameOpen(true); }}
+      />
 
-      <div className="modal-overlay" id="review-modal">
-        <div className="modal modal-review">
-          <h2 id="review-title">Game Review</h2>
-          <div className="review-status" id="review-status">Analyzing…</div>
-          <div className="review-summary" id="review-summary"></div>
-          <div className="review-list" id="review-list"></div>
-          <div className="move-insight hidden" id="modal-move-insight"></div>
-          <button className="ok" id="review-close">Close</button>
-        </div>
-      </div>
+      <NewGameModal
+        open={newGameOpen}
+        midGame={game.chess.history().length > 0 && !game.isGameOver}
+        currentDifficulty={game.difficulty}
+        currentSide={game.humanColor}
+        onCancel={() => setNewGameOpen(false)}
+        onStart={startNewGame}
+      />
 
-      <div className="modal-overlay" id="history-modal">
-        <div className="modal modal-history">
-          <h2>Game History</h2>
-          <div className="cal-nav">
-            <button id="history-prev" aria-label="Previous month">◀</button>
-            <div className="cal-month" id="history-month">—</div>
-            <button id="history-next" aria-label="Next month">▶</button>
-          </div>
-          <div className="cal-grid" id="history-grid"></div>
-          <h3 className="cal-day-header" id="history-day-header"></h3>
-          <div className="cal-day-list" id="history-day-list">
-            <div className="cal-empty">Pick a highlighted day to see games.</div>
-          </div>
-          <button className="ok" id="history-close">Close</button>
-        </div>
-      </div>
+      <HistoryModal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        onPickGame={onPickHistoricalGame}
+      />
 
-      <div className="modal-overlay" id="newgame-modal">
-        <div className="modal modal-newgame">
-          <h2>New Game</h2>
-          <div className="newgame-warning hidden" id="newgame-warning">
-            ⚠ Starting a new game will forfeit the current one.
-          </div>
-
-          <div className="newgame-field">
-            <span>Opponent</span>
-            <div className="opponent-grid" id="opponent-grid"></div>
-          </div>
-
-          <div className="newgame-field">
-            <span>Play as</span>
-            <div className="playas-tiles" id="playas-tiles">
-              <button type="button" className="playas-tile" data-side="w">
-                <span className="playas-king white">♚</span>
-                <span className="playas-label">White</span>
-              </button>
-              <button type="button" className="playas-tile" data-side="b">
-                <span className="playas-king black">♚</span>
-                <span className="playas-label">Black</span>
-              </button>
-              <button type="button" className="playas-tile" data-side="random">
-                <span className="playas-king random">♚</span>
-                <span className="playas-label">Random</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="modal-actions">
-            <button className="ok secondary" id="newgame-cancel">Cancel</button>
-            <button className="ok" id="newgame-start">Start</button>
-          </div>
-        </div>
-      </div>
-    </div>
+      <ReviewModal
+        open={reviewGameId != null}
+        gameId={reviewGameId}
+        onClose={() => setReviewGameId(null)}
+      />
+    </>
   );
 }

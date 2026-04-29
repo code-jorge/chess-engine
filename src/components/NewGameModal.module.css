@@ -1,0 +1,124 @@
+.modal { max-width: 460px; text-align: left; }
+.modal h2 { text-align: center; }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.field > span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.warning {
+  padding: 10px 12px;
+  background: rgba(255, 180, 60, 0.12);
+  border: 1px solid rgba(255, 180, 60, 0.4);
+  color: #ffc658;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+}
+
+.opponentGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+}
+.oppCard {
+  background: var(--panel-2);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+.oppCard:hover { background: #45454a; }
+.oppCardSelected {
+  border-color: var(--accent);
+  background: rgba(74, 144, 226, 0.12);
+}
+.oppAvatar {
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #4a90e2, #7b5fff);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+.oppName { font-size: 0.88rem; font-weight: 600; }
+.oppElo {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.playasTiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.playasTile {
+  background: var(--panel-2);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+.playasTile:hover { background: #45454a; }
+.playasTileSelected {
+  border-color: var(--accent);
+  background: rgba(74, 144, 226, 0.12);
+}
+.playasKing {
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Arial Unicode MS", sans-serif;
+  font-size: 2.4rem;
+  line-height: 1;
+  user-select: none;
+}
+.kingWhite {
+  color: #fafafa;
+  text-shadow:
+    1px 1px 0 #000, -1px 1px 0 #000,
+    1px -1px 0 #000, -1px -1px 0 #000,
+    0 2px 3px rgba(0,0,0,0.4);
+}
+.kingBlack {
+  color: #1a1a1a;
+  text-shadow:
+    -1px -1px 0 #f0d9b5,
+    1px -1px 0 #f0d9b5,
+    -1px 1px 0 #f0d9b5,
+    1px 1px 0 #f0d9b5;
+}
+.kingRandom {
+  background: linear-gradient(to right, #fafafa 50%, #1a1a1a 50%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  -webkit-text-stroke: 1px #888;
+}
+.playasLabel { font-size: 0.82rem; color: var(--muted); }
+.playasTileSelected .playasLabel { color: var(--text); }

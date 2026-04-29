@@ -1,0 +1,134 @@
+.modal { max-width: 520px; text-align: left; }
+.modal h2 { text-align: center; }
+
+.calNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 8px;
+}
+.calNav button {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+.calNav button:hover { background: #45454a; }
+.calMonth {
+  font-weight: 600;
+  font-size: 1rem;
+  text-align: center;
+  flex: 1;
+}
+
+.calGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.calDow {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-align: center;
+  padding: 4px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.calCell {
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 10px 0;
+  text-align: center;
+  font-size: 0.9rem;
+  cursor: pointer;
+  position: relative;
+  color: var(--muted);
+  user-select: none;
+  transition: background 0.12s;
+  border: none;
+  font-family: inherit;
+}
+.calCellEmpty { background: transparent; cursor: default; }
+.hasGames { color: var(--text); font-weight: 600; }
+.hasGames::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.hasGames:hover { background: #45454a; }
+.calSelected { background: var(--accent) !important; color: #fff; }
+.calSelected::after { background: #fff; }
+
+.dayHeader {
+  margin: 0 0 8px 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  min-height: 1em;
+}
+
+.dayList {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.empty {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 12px 0;
+}
+
+.gameRow {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--panel-2);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.88rem;
+  transition: background 0.12s;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.gameRow:hover { background: #45454a; }
+.time {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.outcome { font-weight: 600; }
+.outcomeWon  { color: #8bc34a; }
+.outcomeLost { color: #ff6b6b; }
+.outcomeDraw { color: var(--muted); }
+.gameColor {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.dur {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  color: var(--muted);
+  font-size: 0.8rem;
+  min-width: 50px;
+  text-align: right;
+}

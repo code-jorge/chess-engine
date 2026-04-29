@@ -1,0 +1,51 @@
+:root {
+  --light:      #f0d9b5;
+  --dark:       #b58863;
+  --hl-sel:     rgba(255, 255, 0, 0.55);
+  --hl-move:    rgba(20, 85, 30, 0.55);
+  --hl-cap:     rgba(200, 50, 50, 0.65);
+  --hl-last:    rgba(155, 199, 0, 0.50);
+  --bg:         #1c1c1e;
+  --panel:      #2a2a2d;
+  --panel-2:    #3a3a3d;
+  --border:     #444;
+  --text:       #eaeaea;
+  --muted:      #8a8a8e;
+  --accent:     #4a90e2;
+  --error:      #ff6b6b;
+
+  --score-best:    #4caf50;
+  --score-good:    #8bc34a;
+  --score-ok:      #cddc39;
+  --score-inacc:   #ffc107;
+  --score-mistake: #ff9800;
+  --score-blunder: #e53935;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body { padding-top: 56px; }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217,83,79,0.6); }
+  50%      { box-shadow: 0 0 0 10px rgba(217,83,79,0); }
+}

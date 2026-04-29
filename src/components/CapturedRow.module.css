@@ -1,0 +1,46 @@
+.row {
+  width: 100%;
+  max-width: min(100vw - 32px, 100vh - 260px, 620px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px;
+}
+@media (max-width: 860px) {
+  .row { max-width: min(100vw - 32px, 80vh, 620px); }
+}
+
+.pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Arial Unicode MS", sans-serif;
+  font-size: 1.3rem;
+  line-height: 1;
+  min-height: 1.4rem;
+}
+.piece { line-height: 1; }
+.white {
+  color: #fafafa;
+  text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+}
+.black {
+  color: #1a1a1a;
+  text-shadow:
+    -1px -1px 0 #f0d9b5,
+    1px -1px 0 #f0d9b5,
+    -1px 1px 0 #f0d9b5,
+    1px 1px 0 #f0d9b5;
+}
+
+.adv {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 24px;
+  text-align: right;
+}
+.advShown { color: var(--text); }

@@ -8,8 +8,29 @@ export default async (req) => {
     const date = url.searchParams.get('date');
 
     if (id) {
-      const rows = await db.sql`SELECT * FROM games WHERE id = ${Number(id)}`;
-      return Response.json(rows[0] || null);
+      const games = await db.sql`SELECT * FROM games WHERE id = ${Number(id)}`;
+      if (!games[0]) return Response.json(null);
+      const moves = await db.sql`
+        SELECT ply, san, color, from_sq, to_sq, promotion, time_ms, cp_loss, score, rank
+        FROM moves
+        WHERE game_id = ${Number(id)}
+        ORDER BY ply ASC
+      `;
+      return Response.json({
+        ...games[0],
+        moves: moves.map((m) => ({
+          ply: m.ply,
+          san: m.san,
+          color: m.color,
+          from: m.from_sq,
+          to: m.to_sq,
+          promotion: m.promotion,
+          timeMs: m.time_ms,
+          cpLoss: m.cp_loss,
+          score: m.score,
+          rank: m.rank,
+        })),
+      });
     }
 
     if (month) {

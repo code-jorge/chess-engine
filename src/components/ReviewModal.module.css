@@ -1,0 +1,80 @@
+.modal { max-width: 440px; text-align: left; }
+.modal h2 { text-align: center; }
+
+.status {
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 10px;
+  font-style: italic;
+}
+
+.summary {
+  font-size: 0.82rem;
+  color: var(--muted);
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border-radius: 8px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.list {
+  max-height: 360px;
+  overflow-y: auto;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  display: grid;
+  grid-template-columns: 36px 1fr 1fr;
+  gap: 4px 8px;
+  align-content: start;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+.num {
+  color: var(--muted);
+  text-align: right;
+  padding-right: 4px;
+  align-self: center;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  background: var(--panel-2);
+  border-radius: 5px;
+  min-height: 28px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.cellEmpty { background: transparent; cursor: default; }
+.cellActive {
+  border-color: var(--accent);
+  background: rgba(74, 144, 226, 0.18);
+}
+.cellHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+.cellSan { font-weight: 600; color: var(--text); }
+.cellScore {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  color: #111;
+  min-width: 30px;
+  text-align: center;
+}
+.scoreNa { background: transparent; color: var(--muted); font-weight: 400; }
+.scoreBest    { background: var(--score-best); }
+.scoreGood    { background: var(--score-good); }
+.scoreOk      { background: var(--score-ok); color: #222; }
+.scoreInacc   { background: var(--score-inacc); }
+.scoreMistake { background: var(--score-mistake); }
+.scoreBlunder { background: var(--score-blunder); color: #fff; }

@@ -1,0 +1,264 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
+
+function createInitialState(humanColor) {
+  return {
+    selectedSquare: null,
+    pendingPromotion: null,
+    lastMove: null,
+    thinking: false,
+    resigned: false,
+    moveLog: [],
+    previewIdx: null,
+    humanColor,
+  };
+}
+
+export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200 } = {}) {
+  const chessRef = useRef(new Chess());
+  const previewChessRef = useRef(null);
+  const moveStartTsRef = useRef(Date.now());
+  const gameStartTsRef = useRef(Date.now());
+
+  const [version, setVersion] = useState(0);
+  const bump = useCallback(() => setVersion(v => v + 1), []);
+
+  const [state, setState] = useState(() => createInitialState(initialHumanColor));
+  const [humanColor, setHumanColor] = useState(initialHumanColor);
+  const [orientation, setOrientation] = useState(initialHumanColor);
+  const [difficulty, setDifficulty] = useState(initialDifficulty);
+
+  const chess = chessRef.current;
+  const view = previewChessRef.current || chess;
+
+  const isPreviewing = state.previewIdx !== null;
+  const isGameOver = state.resigned || chess.game_over();
+
+  const setSelectedSquare = useCallback((sq) => {
+    setState(s => (s.selectedSquare === sq ? s : { ...s, selectedSquare: sq }));
+  }, []);
+
+  const setThinking = useCallback((v) => {
+    setState(s => (s.thinking === v ? s : { ...s, thinking: v }));
+  }, []);
+
+  const setPendingPromotion = useCallback((p) => {
+    setState(s => ({ ...s, pendingPromotion: p }));
+  }, []);
+
+  const commitMove = useCallback((mv) => {
+    const now = Date.now();
+    const entry = {
+      san: mv.san,
+      color: mv.color,
+      from: mv.from,
+      to: mv.to,
+      promotion: mv.promotion || null,
+      timeMs: Math.max(0, now - moveStartTsRef.current),
+      cpLoss: null,
+      score: null,
+    };
+    moveStartTsRef.current = now;
+    const isCapture = !!(mv.captured || (mv.flags && mv.flags.indexOf('e') !== -1));
+    setState(s => ({
+      ...s,
+      lastMove: { from: mv.from, to: mv.to },
+      selectedSquare: null,
+      moveLog: [...s.moveLog, entry],
+    }));
+    bump();
+    return { entry, isCapture };
+  }, [bump]);
+
+  const attemptMove = useCallback((from, to, promotion) => {
+    if (chess.turn() !== humanColor) return { ok: false };
+    const moves = chess.moves({ square: from, verbose: true });
+    const legal = moves.find(m => m.to === to);
+    if (!legal) return { ok: false, error: 'Invalid: ' + from + ' → ' + to };
+    if (legal.flags.indexOf('p') !== -1 && !promotion) {
+      setPendingPromotion({ from, to });
+      setSelectedSquare(null);
+      bump();
+      return { ok: false, needsPromotion: true };
+    }
+    const mv = chess.move({ from, to, promotion: promotion || 'q' });
+    if (!mv) return { ok: false, error: 'Invalid' };
+    const result = commitMove(mv);
+    return { ok: true, mv, ...result };
+  }, [chess, humanColor, commitMove, setPendingPromotion, setSelectedSquare, bump]);
+
+  const completePromotion = useCallback((piece) => {
+    const pending = state.pendingPromotion;
+    if (!pending) return { ok: false };
+    setPendingPromotion(null);
+    return attemptMove(pending.from, pending.to, piece);
+  }, [state.pendingPromotion, attemptMove, setPendingPromotion]);
+
+  const applyEngineMove = useCallback((uci) => {
+    if (!uci || uci === '(none)') return null;
+    const mv = chess.move({
+      from: uci.substring(0, 2),
+      to: uci.substring(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    });
+    if (!mv) return null;
+    const result = commitMove(mv);
+    return { mv, ...result };
+  }, [chess, commitMove]);
+
+  const enterPreview = useCallback((idx) => {
+    const sans = chess.history();
+    const clamped = Math.max(0, Math.min(sans.length, idx));
+    const wasPreviewing = previewChessRef.current !== null;
+
+    if (clamped >= sans.length) {
+      previewChessRef.current = null;
+      setState(s => (s.previewIdx === null ? s : { ...s, previewIdx: null }));
+      bump();
+      if (wasPreviewing && clamped > 0) {
+        const verb = chess.history({ verbose: true });
+        const last = verb[clamped - 1];
+        return {
+          steppedToLive: true,
+          isCapture: !!(last && (last.captured || (last.flags && last.flags.indexOf('e') !== -1))),
+        };
+      }
+      return { steppedToLive: true, isCapture: false };
+    }
+
+    const replay = new Chess();
+    for (let i = 0; i < clamped; i++) replay.move(sans[i]);
+    previewChessRef.current = replay;
+    setState(s => ({ ...s, previewIdx: clamped }));
+    bump();
+    const verb = replay.history({ verbose: true });
+    const last = verb[verb.length - 1];
+    return {
+      steppedToLive: false,
+      isCapture: !!(last && (last.captured || (last.flags && last.flags.indexOf('e') !== -1))),
+    };
+  }, [chess, bump]);
+
+  const exitPreview = useCallback(() => {
+    previewChessRef.current = null;
+    setState(s => (s.previewIdx === null ? s : { ...s, previewIdx: null }));
+    bump();
+  }, [bump]);
+
+  const previewNext = useCallback(() => {
+    if (state.previewIdx === null) return;
+    return enterPreview(state.previewIdx + 1);
+  }, [state.previewIdx, enterPreview]);
+
+  const previewPrev = useCallback(() => {
+    const total = chess.history().length;
+    if (state.previewIdx === null) return enterPreview(total - 1);
+    if (state.previewIdx === 0) return;
+    return enterPreview(state.previewIdx - 1);
+  }, [state.previewIdx, chess, enterPreview]);
+
+  const newGame = useCallback(({ humanColor: nextColor, difficulty: nextDiff } = {}) => {
+    chessRef.current = new Chess();
+    previewChessRef.current = null;
+    moveStartTsRef.current = Date.now();
+    gameStartTsRef.current = Date.now();
+    if (typeof nextDiff === 'number') setDifficulty(nextDiff);
+    const color = nextColor || humanColor;
+    setHumanColor(color);
+    setOrientation(color);
+    setState(createInitialState(color));
+    bump();
+  }, [bump, humanColor]);
+
+  const undoLast = useCallback(() => {
+    if (isPreviewing || state.thinking) return;
+    if (!chess.history().length) return;
+    chess.undo();
+    let popped = 1;
+    if (chess.history().length && chess.turn() !== humanColor) {
+      chess.undo();
+      popped = 2;
+    }
+    const verbose = chess.history({ verbose: true });
+    setState(s => ({
+      ...s,
+      selectedSquare: null,
+      lastMove: verbose.length
+        ? { from: verbose[verbose.length - 1].from, to: verbose[verbose.length - 1].to }
+        : null,
+      moveLog: s.moveLog.slice(0, s.moveLog.length - popped),
+    }));
+    moveStartTsRef.current = Date.now();
+    bump();
+  }, [chess, humanColor, isPreviewing, state.thinking, bump]);
+
+  const surrender = useCallback(() => {
+    setState(s => ({ ...s, resigned: true }));
+    bump();
+  }, [bump]);
+
+  const updateAnalysis = useCallback((idx, patch) => {
+    setState(s => {
+      if (!s.moveLog[idx]) return s;
+      const next = s.moveLog.slice();
+      next[idx] = { ...next[idx], ...patch };
+      return { ...s, moveLog: next };
+    });
+  }, []);
+
+  const gameResult = useCallback(() => {
+    if (state.resigned) {
+      return { result: 'engine', winnerColor: humanColor === 'w' ? 'b' : 'w' };
+    }
+    if (chess.in_checkmate()) {
+      const winnerColor = chess.turn() === 'w' ? 'b' : 'w';
+      return {
+        result: winnerColor === humanColor ? 'human' : 'engine',
+        winnerColor,
+      };
+    }
+    return { result: 'draw', winnerColor: null };
+  }, [state.resigned, chess, humanColor]);
+
+  return useMemo(() => ({
+    chess,
+    view,
+    version,
+    humanColor,
+    orientation,
+    difficulty,
+    setOrientation,
+    selectedSquare: state.selectedSquare,
+    pendingPromotion: state.pendingPromotion,
+    lastMove: state.lastMove,
+    thinking: state.thinking,
+    resigned: state.resigned,
+    moveLog: state.moveLog,
+    previewIdx: state.previewIdx,
+    isPreviewing,
+    isGameOver,
+    gameStartTsRef,
+    setSelectedSquare,
+    setThinking,
+    setPendingPromotion,
+    attemptMove,
+    completePromotion,
+    applyEngineMove,
+    enterPreview,
+    exitPreview,
+    previewNext,
+    previewPrev,
+    newGame,
+    undoLast,
+    surrender,
+    updateAnalysis,
+    gameResult,
+  }), [
+    chess, view, version, humanColor, orientation, difficulty, state,
+    isPreviewing, isGameOver,
+    setSelectedSquare, setThinking, setPendingPromotion,
+    attemptMove, completePromotion, applyEngineMove,
+    enterPreview, exitPreview, previewNext, previewPrev,
+    newGame, undoLast, surrender, updateAnalysis, gameResult,
+  ]);
+}
