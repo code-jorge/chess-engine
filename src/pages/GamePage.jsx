@@ -191,6 +191,7 @@ export default function GamePage() {
               exploration={game.exploration}
               onSelectAlt={onSelectAlt}
               onSelectLineMove={onSelectLineMove}
+              onSelectAnchor={() => insightIdx != null && enterPreview(insightIdx)}
             />
           )}
         </div>

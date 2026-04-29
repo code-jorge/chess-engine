@@ -20,6 +20,22 @@
   gap: 6px;
   font-family: "SF Mono", Menlo, Consolas, monospace;
 }
+.headBundle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+.headBundleClickable {
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
+}
+.headBundleClickable:hover {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
 .san  { font-weight: 700; font-size: 0.95rem; }
 .headRight {
   margin-left: auto;

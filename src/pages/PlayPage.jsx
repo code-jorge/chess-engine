@@ -338,6 +338,7 @@ export default function PlayPage() {
                 exploration={game.exploration}
                 onSelectAlt={onSelectAlt}
                 onSelectLineMove={onSelectLineMove}
+                onSelectAnchor={() => insightIdx != null && enterPreview(insightIdx)}
               />
             )}
           </div>

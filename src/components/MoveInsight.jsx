@@ -21,7 +21,7 @@ function otherColor(c) { return c === 'w' ? 'b' : 'w'; }
 
 export default function MoveInsight({
   move, humanColor, exploration,
-  onSelectAlt, onSelectLineMove,
+  onSelectAlt, onSelectLineMove, onSelectAnchor,
 }) {
   if (!move || move.color !== humanColor || move.score == null) return null;
 
@@ -40,12 +40,19 @@ export default function MoveInsight({
   const ex = exploration || null;
   const exploringBetterRank = ex && ex.source === 'better' ? ex.altRank : null;
   const exploringLineIdx    = ex && ex.source === 'line'   ? ex.pos - 1 : null;
+  const headClickable = !!ex && !!onSelectAnchor;
 
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
-        <PieceIcon type={pieceFromSan(move.san)} color={moveColor} />
-        <span className={styles.san}>{move.san}</span>
+        <span
+          className={`${styles.headBundle} ${headClickable ? styles.headBundleClickable : ''}`}
+          onClick={headClickable ? onSelectAnchor : undefined}
+          title={headClickable ? 'Back to this move' : undefined}
+        >
+          <PieceIcon type={pieceFromSan(move.san)} color={moveColor} />
+          <span className={styles.san}>{move.san}</span>
+        </span>
         <div className={styles.headRight}>
           {rank != null && <span className={styles.rank}>#{rank}</span>}
           <ScoreBadge score={move.score} />
