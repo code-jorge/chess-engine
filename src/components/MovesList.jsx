@@ -13,26 +13,26 @@ const SCORE_CLS = {
 };
 
 export default function MovesList({
-  moves, moveLog, humanColor, previewIdx, analysisInProgress, onMoveClick,
+  moves, moveLog, humanColor, activeIdx, mode, analysisInProgress, onMoveClick,
 }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (previewIdx !== null) return;
+    if (activeIdx != null) return;
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [moves.length, previewIdx]);
+  }, [moves.length, activeIdx]);
 
   const cells = [];
   for (let i = 0; i < moves.length; i += 2) {
     cells.push(<div key={'n' + i} className={styles.num}>{i / 2 + 1}.</div>);
     cells.push(
       <MoveCell key={'w' + i} san={moves[i]} idx={i + 1} meta={moveLog[i]}
-                humanColor={humanColor} active={previewIdx === i + 1}
+                humanColor={humanColor} active={activeIdx === i + 1} mode={mode}
                 analysisInProgress={analysisInProgress} onClick={onMoveClick} />,
     );
     cells.push(
       <MoveCell key={'b' + i} san={moves[i + 1]} idx={i + 2} meta={moveLog[i + 1]}
-                humanColor={humanColor} active={previewIdx === i + 2}
+                humanColor={humanColor} active={activeIdx === i + 2} mode={mode}
                 analysisInProgress={analysisInProgress} onClick={onMoveClick} />,
     );
   }
@@ -40,7 +40,7 @@ export default function MovesList({
   return <div className={styles.list} ref={ref}>{cells}</div>;
 }
 
-function MoveCell({ san, idx, meta, humanColor, active, analysisInProgress, onClick }) {
+function MoveCell({ san, idx, meta, humanColor, active, mode, analysisInProgress, onClick }) {
   if (!san) return <div className={`${styles.move} ${styles.empty}`} />;
 
   let badge = null;
@@ -59,7 +59,7 @@ function MoveCell({ san, idx, meta, humanColor, active, analysisInProgress, onCl
 
   const cls = [
     styles.move, styles.clickable,
-    active && styles.active,
+    active && (mode === 'exploration' ? styles.exploring : styles.active),
   ].filter(Boolean).join(' ');
 
   // White moves at odd plies, black at even (1-indexed).

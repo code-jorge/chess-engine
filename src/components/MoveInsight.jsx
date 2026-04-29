@@ -19,7 +19,10 @@ export function ScoreBadge({ score, className = '' }) {
 
 function otherColor(c) { return c === 'w' ? 'b' : 'w'; }
 
-export default function MoveInsight({ move, humanColor }) {
+export default function MoveInsight({
+  move, humanColor, exploration,
+  onSelectAlt, onSelectLineMove,
+}) {
   if (!move || move.color !== humanColor || move.score == null) return null;
 
   const rank = move.rank ?? null;
@@ -29,12 +32,14 @@ export default function MoveInsight({ move, humanColor }) {
     (a) => rank == null ? false : Number(a.rank) < rank,
   );
 
-  // Coerce truthy/falsy values to booleans — JSX renders the number 0
-  // when these end up as `0` from `[].length` checks.
   const showStronger = stronger.length > 0;
   const showLine = !!(rank !== 1 && move.bestLine && move.bestLine.length > 0);
   const showReason = !!(move.explanations && move.explanations.length > 0);
   const showTopChoice = rank === 1 && !showReason;
+
+  const ex = exploration || null;
+  const exploringBetterRank = ex && ex.source === 'better' ? ex.altRank : null;
+  const exploringLineIdx    = ex && ex.source === 'line'   ? ex.pos - 1 : null;
 
   return (
     <div className={styles.panel}>
@@ -50,16 +55,22 @@ export default function MoveInsight({ move, humanColor }) {
       {showStronger && (
         <div className={styles.row}>
           <span className={styles.label}>Better:</span>
-          {stronger.map((a, i) => (
-            <Fragment key={i}>
-              {i > 0 && <span className={styles.sep}>·</span>}
-              <span className={styles.bundle}>
-                <span className={styles.altRank}>#{a.rank}</span>
-                <PieceIcon type={pieceFromSan(a.san)} color={moveColor} />
-                <span className={styles.sanText}>{a.san || a.uci || '?'}</span>
-              </span>
-            </Fragment>
-          ))}
+          {stronger.map((a, i) => {
+            const active = exploringBetterRank === a.rank;
+            return (
+              <Fragment key={i}>
+                {i > 0 && <span className={styles.sep}>·</span>}
+                <span
+                  className={`${styles.bundle} ${active ? styles.bundleActive : ''}`}
+                  onClick={() => onSelectAlt && onSelectAlt(a)}
+                >
+                  <span className={styles.altRank}>#{a.rank}</span>
+                  <PieceIcon type={pieceFromSan(a.san)} color={moveColor} />
+                  <span className={styles.sanText}>{a.san || a.uci || '?'}</span>
+                </span>
+              </Fragment>
+            );
+          })}
         </div>
       )}
 
@@ -68,8 +79,13 @@ export default function MoveInsight({ move, humanColor }) {
           <span className={styles.label}>Line:</span>
           {move.bestLine.map((san, i) => {
             const c = i % 2 === 0 ? moveColor : otherColor(moveColor);
+            const active = exploringLineIdx === i;
             return (
-              <span key={i} className={styles.bundle}>
+              <span
+                key={i}
+                className={`${styles.bundle} ${active ? styles.bundleActive : ''}`}
+                onClick={() => onSelectLineMove && onSelectLineMove(i)}
+              >
                 <PieceIcon type={pieceFromSan(san)} color={c} />
                 <span className={styles.sanText}>{san}</span>
               </span>

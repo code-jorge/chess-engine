@@ -10,6 +10,7 @@ function createInitialState(humanColor) {
     resigned: false,
     moveLog: [],
     previewIdx: null,
+    exploration: null, // { baseIdx, lineSans, pos, source: 'line'|'better', altRank }
     humanColor,
   };
 }
@@ -31,7 +32,8 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
   const chess = chessRef.current;
   const view = previewChessRef.current || chess;
 
-  const isPreviewing = state.previewIdx !== null;
+  const isExploring = state.exploration !== null;
+  const isPreviewing = state.previewIdx !== null || isExploring;
   const isGameOver = state.resigned || chess.game_over();
 
   const setSelectedSquare = useCallback((sq) => {
@@ -113,7 +115,9 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
 
     if (clamped >= sans.length) {
       previewChessRef.current = null;
-      setState(s => (s.previewIdx === null ? s : { ...s, previewIdx: null }));
+      setState(s => (s.previewIdx === null && s.exploration === null
+        ? s
+        : { ...s, previewIdx: null, exploration: null }));
       bump();
       if (wasPreviewing && clamped > 0) {
         const verb = chess.history({ verbose: true });
@@ -129,7 +133,7 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     const replay = new Chess();
     for (let i = 0; i < clamped; i++) replay.move(sans[i]);
     previewChessRef.current = replay;
-    setState(s => ({ ...s, previewIdx: clamped }));
+    setState(s => ({ ...s, previewIdx: clamped, exploration: null }));
     bump();
     const verb = replay.history({ verbose: true });
     const last = verb[verb.length - 1];
@@ -141,9 +145,60 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
 
   const exitPreview = useCallback(() => {
     previewChessRef.current = null;
-    setState(s => (s.previewIdx === null ? s : { ...s, previewIdx: null }));
+    setState(s => (s.previewIdx === null && s.exploration === null
+      ? s
+      : { ...s, previewIdx: null, exploration: null }));
     bump();
   }, [bump]);
+
+  // Build a hypothetical chess instance from `baseIdx` real game moves
+  // followed by `pos` plies of `lineSans`. Used to explore an engine line
+  // ("Line:") or a single alternative ("Better:") without leaving the
+  // game's preview state.
+  const enterExploration = useCallback(({ baseIdx, lineSans, pos = 1, source, altRank }) => {
+    if (!Array.isArray(lineSans) || lineSans.length === 0) return null;
+    const clampedPos = Math.max(1, Math.min(lineSans.length, pos));
+    const sans = chess.history();
+    const replay = new Chess();
+    for (let i = 0; i < baseIdx && i < sans.length; i++) replay.move(sans[i]);
+    for (let i = 0; i < clampedPos; i++) {
+      const r = replay.move(lineSans[i]);
+      if (!r) return null;
+    }
+    previewChessRef.current = replay;
+    setState(s => ({
+      ...s,
+      previewIdx: null,
+      selectedSquare: null,
+      exploration: { baseIdx, lineSans, pos: clampedPos, source, altRank: altRank ?? null },
+    }));
+    bump();
+    const verb = replay.history({ verbose: true });
+    const last = verb[verb.length - 1];
+    return {
+      isCapture: !!(last && (last.captured || (last.flags && last.flags.indexOf('e') !== -1))),
+    };
+  }, [chess, bump]);
+
+  const explorationNext = useCallback(() => {
+    const ex = state.exploration;
+    if (!ex) return null;
+    if (ex.pos >= ex.lineSans.length) return null;
+    return enterExploration({
+      baseIdx: ex.baseIdx, lineSans: ex.lineSans, pos: ex.pos + 1,
+      source: ex.source, altRank: ex.altRank,
+    });
+  }, [state.exploration, enterExploration]);
+
+  const explorationPrev = useCallback(() => {
+    const ex = state.exploration;
+    if (!ex) return null;
+    if (ex.pos <= 1) return null;
+    return enterExploration({
+      baseIdx: ex.baseIdx, lineSans: ex.lineSans, pos: ex.pos - 1,
+      source: ex.source, altRank: ex.altRank,
+    });
+  }, [state.exploration, enterExploration]);
 
   const previewNext = useCallback(() => {
     if (state.previewIdx === null) return;
@@ -278,7 +333,9 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     resigned: state.resigned,
     moveLog: state.moveLog,
     previewIdx: state.previewIdx,
+    exploration: state.exploration,
     isPreviewing,
+    isExploring,
     isGameOver,
     gameStartTsRef,
     setSelectedSquare,
@@ -291,6 +348,9 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     exitPreview,
     previewNext,
     previewPrev,
+    enterExploration,
+    explorationNext,
+    explorationPrev,
     newGame,
     loadGame,
     undoLast,
@@ -299,10 +359,11 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     gameResult,
   }), [
     chess, view, version, humanColor, orientation, difficulty, state,
-    isPreviewing, isGameOver,
+    isPreviewing, isExploring, isGameOver,
     setSelectedSquare, setThinking, setPendingPromotion,
     attemptMove, completePromotion, applyEngineMove,
     enterPreview, exitPreview, previewNext, previewPrev,
+    enterExploration, explorationNext, explorationPrev,
     newGame, loadGame, undoLast, surrender, updateAnalysis, gameResult,
   ]);
 }

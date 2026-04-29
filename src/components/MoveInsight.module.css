@@ -4,10 +4,10 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
   font-size: 0.85rem;
 }
 @media (max-width: 860px) {
@@ -42,9 +42,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
-.label { color: var(--muted); font-weight: 400; }
+.label { color: var(--muted); font-weight: 400; min-width: 50px; }
 .sanText { color: var(--text); font-weight: 600; }
 .altRank {
   color: var(--muted);
@@ -57,7 +57,18 @@
   align-items: center;
   gap: 4px;
   line-height: 1;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
 }
+.bundle:hover { background: var(--panel-2); border-color: var(--border); }
+.bundleActive {
+  background: rgba(255, 152, 0, 0.18);
+  border-color: #ff9800;
+}
+.bundleActive:hover { background: rgba(255, 152, 0, 0.28); }
 
 .reason {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

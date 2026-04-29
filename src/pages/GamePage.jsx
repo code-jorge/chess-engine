@@ -87,22 +87,55 @@ export default function GamePage() {
     if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
   }, [game, audio]);
 
-  const previewNext = useCallback(() => {
+  const onSelectAlt = useCallback((alt) => {
+    if (!alt) return;
+    const baseIdx = (game.exploration ? game.exploration.baseIdx + 1 : game.previewIdx) - 1;
+    if (baseIdx < 0) return;
+    const r = game.enterExploration({
+      baseIdx, lineSans: [alt.san], pos: 1,
+      source: 'better', altRank: alt.rank,
+    });
+    if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+  }, [game, audio]);
+
+  const onSelectLineMove = useCallback((lineIdx) => {
+    const insightIdx = game.exploration ? game.exploration.baseIdx + 1 : game.previewIdx;
+    if (insightIdx == null) return;
+    const move = game.moveLog[insightIdx - 1];
+    if (!move || !move.bestLine || move.bestLine.length === 0) return;
+    const r = game.enterExploration({
+      baseIdx: insightIdx - 1, lineSans: move.bestLine, pos: lineIdx + 1,
+      source: 'line',
+    });
+    if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+  }, [game, audio]);
+
+  const navNext = useCallback(() => {
+    if (game.exploration) {
+      const r = game.explorationNext();
+      if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+      return;
+    }
     if (game.previewIdx === null) return;
     enterPreview(game.previewIdx + 1);
-  }, [game.previewIdx, enterPreview]);
+  }, [game, enterPreview, audio]);
 
-  const previewPrev = useCallback(() => {
+  const navPrev = useCallback(() => {
+    if (game.exploration) {
+      const r = game.explorationPrev();
+      if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+      return;
+    }
     const total = game.chess.history().length;
     if (game.previewIdx === null) return enterPreview(total - 1);
     if (game.previewIdx === 0) return;
     enterPreview(game.previewIdx - 1);
-  }, [game.previewIdx, game.chess, enterPreview]);
+  }, [game, enterPreview, audio]);
 
   useKeyboardShortcuts({
     isPreviewing: game.isPreviewing,
-    onPrev: previewPrev,
-    onNext: previewNext,
+    onPrev: navPrev,
+    onNext: navNext,
     onEsc: game.exitPreview,
   });
 
@@ -115,7 +148,9 @@ export default function GamePage() {
 
   const moves = game.chess.history();
   const totalMoves = moves.length;
-  const selectedMove = game.previewIdx ? game.moveLog[game.previewIdx - 1] : null;
+  const insightIdx = game.exploration ? game.exploration.baseIdx + 1 : game.previewIdx;
+  const selectedMove = insightIdx ? game.moveLog[insightIdx - 1] : null;
+  const mode = game.exploration ? 'exploration' : (game.previewIdx !== null ? 'preview' : null);
 
   if (loading) return <div className={styles.loading}>Loading game…</div>;
   if (notFound) return <div className={styles.notFound}>Game not found.</div>;
@@ -123,9 +158,14 @@ export default function GamePage() {
 
   const [outcomeText, outcomeCls] = outcomeOf(meta);
   const colorText = meta.human_color === 'w' ? 'as White' : 'as Black';
-  const positionLabel = game.isPreviewing
-    ? `After move ${game.previewIdx} of ${totalMoves}`
-    : `Final position · ${totalMoves} moves`;
+  let positionLabel;
+  if (game.exploration) {
+    positionLabel = `Exploration · ${game.exploration.pos} / ${game.exploration.lineSans.length}`;
+  } else if (game.previewIdx !== null) {
+    positionLabel = `After move ${game.previewIdx} of ${totalMoves}`;
+  } else {
+    positionLabel = `Final position · ${totalMoves} moves`;
+  }
 
   return (
     <div className={layout.app}>
@@ -144,8 +184,14 @@ export default function GamePage() {
             onSquareClick={() => {}}
           />
           <CapturedRow pieces={captured[bottomOwner]} ownerColor={bottomOwner} advantage={bottomDiff} />
-          {game.isPreviewing && selectedMove && (
-            <MoveInsight move={selectedMove} humanColor={game.humanColor} />
+          {selectedMove && (
+            <MoveInsight
+              move={selectedMove}
+              humanColor={game.humanColor}
+              exploration={game.exploration}
+              onSelectAlt={onSelectAlt}
+              onSelectLineMove={onSelectLineMove}
+            />
           )}
         </div>
 
@@ -170,7 +216,8 @@ export default function GamePage() {
               moves={moves}
               moveLog={game.moveLog}
               humanColor={game.humanColor}
-              previewIdx={game.isPreviewing ? game.previewIdx : null}
+              activeIdx={insightIdx}
+              mode={mode}
               analysisInProgress={review.inProgress}
               onMoveClick={enterPreview}
             />

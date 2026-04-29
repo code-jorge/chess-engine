@@ -8,12 +8,13 @@ export default function SidePanel({
   // voice
   lang, onLangChange, voiceSupported, voiceActive, voiceListening, voiceStatus,
   onVoiceToggle,
-  // preview
-  isPreviewing, previewIdx, totalMoves, onResume, isGameOver,
+  // preview / exploration
+  isPreviewing, totalMoves, onResume, isGameOver,
+  bannerLabel, bannerPos, bannerTotal,
   // review
   reviewStatus,
   // moves
-  moves, moveLog, humanColor, analysisInProgress,
+  moves, moveLog, humanColor, activeIdx, mode, analysisInProgress,
   onMoveClick,
   // actions
   reviewMode, saveStatus, onSaveGame, onNewGameRequest,
@@ -34,8 +35,9 @@ export default function SidePanel({
 
       {isPreviewing && (
         <PreviewBanner
-          pos={previewIdx}
-          total={totalMoves}
+          label={bannerLabel}
+          pos={bannerPos}
+          total={bannerTotal}
           onResume={onResume}
           showResume={!isGameOver}
         />
@@ -50,7 +52,8 @@ export default function SidePanel({
           moves={moves}
           moveLog={moveLog}
           humanColor={humanColor}
-          previewIdx={isPreviewing ? previewIdx : null}
+          activeIdx={activeIdx}
+          mode={mode}
           analysisInProgress={analysisInProgress}
           onMoveClick={onMoveClick}
         />
@@ -67,9 +70,15 @@ export default function SidePanel({
               type="button"
               className={styles.primary}
               onClick={onSaveGame}
-              disabled={saveStatus === 'saving' || saveStatus === 'saved'}
+              disabled={analysisInProgress || saveStatus === 'saving' || saveStatus === 'saved'}
             >
-              {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved ✓' : 'Save Game'}
+              {analysisInProgress
+                ? 'Analyzing…'
+                : saveStatus === 'saving'
+                ? 'Saving…'
+                : saveStatus === 'saved'
+                ? 'Saved ✓'
+                : 'Save Game'}
             </button>
           )}
           {saveStatus === 'error' && <div className={styles.saveError}>Save failed</div>}
@@ -130,10 +139,10 @@ function VoiceStatus({ text }) {
   return <div className={styles.voiceStatus}>{text}</div>;
 }
 
-function PreviewBanner({ pos, total, onResume, showResume }) {
+function PreviewBanner({ label = 'Preview', pos, total, onResume, showResume }) {
   return (
     <div className={styles.previewBanner}>
-      <span className={styles.previewLabel}>Preview · {pos} / {total}</span>
+      <span className={styles.previewLabel}>{label} · {pos} / {total}</span>
       {showResume && <button type="button" onClick={onResume}>Resume</button>}
     </div>
   );
