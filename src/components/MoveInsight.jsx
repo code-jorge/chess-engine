@@ -52,10 +52,12 @@ export default function MoveInsight({ move, humanColor }) {
           <span className={styles.label}>Better:</span>
           {stronger.map((a, i) => (
             <Fragment key={i}>
-              {i > 0 && <span className={styles.sep}> · </span>}
-              <span className={styles.altRank}>#{a.rank}</span>
-              <PieceIcon type={pieceFromSan(a.san)} color={moveColor} />
-              <span className={styles.sanText}>{a.san || a.uci || '?'}</span>
+              {i > 0 && <span className={styles.sep}>·</span>}
+              <span className={styles.bundle}>
+                <span className={styles.altRank}>#{a.rank}</span>
+                <PieceIcon type={pieceFromSan(a.san)} color={moveColor} />
+                <span className={styles.sanText}>{a.san || a.uci || '?'}</span>
+              </span>
             </Fragment>
           ))}
         </div>
@@ -67,11 +69,10 @@ export default function MoveInsight({ move, humanColor }) {
           {move.bestLine.map((san, i) => {
             const c = i % 2 === 0 ? moveColor : otherColor(moveColor);
             return (
-              <Fragment key={i}>
-                {i > 0 && <span className={styles.sep}> </span>}
+              <span key={i} className={styles.bundle}>
                 <PieceIcon type={pieceFromSan(san)} color={c} />
                 <span className={styles.sanText}>{san}</span>
-              </Fragment>
+              </span>
             );
           })}
         </div>

@@ -161,13 +161,6 @@ export default function GamePage() {
 
           <div className={styles.status}>{positionLabel}</div>
 
-          {game.isPreviewing && (
-            <div className={styles.previewBanner}>
-              <span>Preview · {game.previewIdx} / {totalMoves}</span>
-              <button type="button" onClick={game.exitPreview}>To end</button>
-            </div>
-          )}
-
           <div className={styles.pane}>
             <div className={styles.paneHeader}>
               <h3>Moves<span className={styles.titleCount}>· {totalMoves}</span></h3>

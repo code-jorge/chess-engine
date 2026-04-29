@@ -2,7 +2,6 @@
   font-family: "Segoe UI Symbol", "Apple Symbols", "Arial Unicode MS", sans-serif;
   line-height: 1;
   display: inline-block;
-  margin-right: 2px;
 }
 .white {
   color: #fafafa;
@@ -13,8 +12,8 @@
 .black {
   color: #1a1a1a;
   text-shadow:
-    -1px -1px 0 #f0d9b5,
-    1px -1px 0 #f0d9b5,
-    -1px 1px 0 #f0d9b5,
-    1px 1px 0 #f0d9b5;
+    -1px -1px 0 #fff,
+    1px -1px 0 #fff,
+    -1px 1px 0 #fff,
+    1px 1px 0 #fff;
 }

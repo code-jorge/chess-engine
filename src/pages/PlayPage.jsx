@@ -43,7 +43,10 @@ export default function PlayPage() {
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [gameoverOpen, setGameoverOpen] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
-  const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  // 'idle' | 'saving' | 'saved' | 'savedReady' | 'error'
+  // 'saved' lingers 5s, then transitions to 'savedReady' where the
+  // primary action becomes "Start New Game".
+  const [saveStatus, setSaveStatus] = useState('idle');
   const [lang, setLang] = useState('en-US');
 
   // Reading ?new=1 from the URL opens the new-game modal — lets the TopBar
@@ -99,7 +102,7 @@ export default function PlayPage() {
   });
 
   const onSaveGame = useCallback(async () => {
-    if (saveStatus === 'saving' || saveStatus === 'saved') return;
+    if (saveStatus === 'saving' || saveStatus === 'saved' || saveStatus === 'savedReady') return;
     setSaveStatus('saving');
     const { result, winnerColor } = game.gameResult();
     const payload = {
@@ -119,6 +122,14 @@ export default function PlayPage() {
       setSaveStatus('error');
     }
   }, [saveStatus, game]);
+
+  // After a successful save, hold 'Saved ✓' for 5s, then morph the
+  // button into 'Start New Game'.
+  useEffect(() => {
+    if (saveStatus !== 'saved') return;
+    const id = setTimeout(() => setSaveStatus('savedReady'), 5000);
+    return () => clearTimeout(id);
+  }, [saveStatus]);
 
   const wasGameOverRef = useRef(false);
   useEffect(() => {
@@ -301,6 +312,7 @@ export default function PlayPage() {
             previewIdx={game.previewIdx}
             totalMoves={totalMoves}
             onResume={game.exitPreview}
+            isGameOver={game.isGameOver}
             reviewStatus={review.status}
             moves={moves}
             moveLog={game.moveLog}
@@ -310,6 +322,7 @@ export default function PlayPage() {
             reviewMode={reviewMode}
             saveStatus={saveStatus}
             onSaveGame={onSaveGame}
+            onNewGameRequest={() => setNewGameOpen(true)}
             onUndo={onUndo}
             undoDisabled={game.isPreviewing || game.thinking || moves.length === 0}
             onSurrender={onSurrender}
