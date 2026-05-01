@@ -12,7 +12,7 @@ import { useAnalysisEngine } from '../hooks/useAnalysisEngine.js';
 import { useGameReview } from '../hooks/useGameReview.js';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts.js';
 
-import { collectCaptures, materialValue } from '../utils/chess.js';
+import { buildExplorationEndChess, collectCaptures, materialValue } from '../utils/chess.js';
 import { pvToSanList } from '../utils/analysis.js';
 import { ANALYSIS_DEPTH } from '../utils/constants.js';
 import { fetchGame } from '../api.js';
@@ -137,14 +137,24 @@ export default function GamePage() {
     if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
   }, [game, audio]);
 
+  const explorationEnd = useMemo(
+    () => buildExplorationEndChess(game.chess.history(), game.exploration),
+    [game.exploration, game.version], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const explorationEndOver = !!explorationEnd && explorationEnd.game_over();
+  const canContinueAnalysis = !!game.exploration && !explorationEndOver;
+
   const onContinueAnalysis = useCallback(async () => {
     const ex = game.exploration;
     if (!ex || extending || review.inProgress) return;
+    if (!explorationEnd || explorationEnd.game_over()) return;
     setExtending(true);
     try {
       const ready = await analysisEngine.waitReady(5000);
       if (ready !== true) return;
-      const fen = game.view.fen();
+      // Always analyze from the END of the explored line so successive
+      // clicks extend it instead of re-asking the engine the same question.
+      const fen = explorationEnd.fen();
       const result = await analysisEngine.analyzeMultiPv(fen, ANALYSIS_DEPTH, 1);
       const pv = result.pvLines[0];
       if (!pv) return;
@@ -166,7 +176,7 @@ export default function GamePage() {
     } finally {
       setExtending(false);
     }
-  }, [game, analysisEngine, extending, review.inProgress]);
+  }, [game, analysisEngine, extending, review.inProgress, explorationEnd]);
 
   const navNext = useCallback(() => {
     if (game.exploration) {
@@ -251,7 +261,7 @@ export default function GamePage() {
               onSelectLineMove={onSelectLineMove}
               onSelectBranchMove={onSelectBranchMove}
               onSelectAnchor={() => insightIdx != null && enterPreview(insightIdx)}
-              onContinueAnalysis={onContinueAnalysis}
+              onContinueAnalysis={canContinueAnalysis ? onContinueAnalysis : null}
               continueDisabled={extending || review.inProgress}
               continueBusy={extending}
             />

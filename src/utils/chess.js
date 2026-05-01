@@ -41,6 +41,21 @@ export function buildPreviewChess(sans, idx) {
   return replay;
 }
 
+// Replay the real game up to baseIdx, then play through every ply of the
+// explored line. Returns the Chess instance at the end of that line, or
+// null if any move failed to apply.
+export function buildExplorationEndChess(sans, exploration) {
+  if (!exploration) return null;
+  const replay = new Chess();
+  for (let i = 0; i < exploration.baseIdx && i < sans.length; i++) {
+    if (!replay.move(sans[i])) return null;
+  }
+  for (let i = 0; i < exploration.lineSans.length; i++) {
+    if (!replay.move(exploration.lineSans[i])) return null;
+  }
+  return replay;
+}
+
 export function scoreClass(score) {
   if (score >= 4.5) return 'best';
   if (score >= 4.0) return 'good';
