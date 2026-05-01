@@ -21,7 +21,7 @@ function otherColor(c) { return c === 'w' ? 'b' : 'w'; }
 
 export default function MoveInsight({
   move, humanColor, exploration,
-  onSelectAlt, onSelectLineMove, onSelectAnchor,
+  onSelectAlt, onSelectLineMove, onSelectBranchMove, onSelectAnchor,
   onContinueAnalysis, continueDisabled, continueBusy,
 }) {
   if (!move || move.color !== humanColor || move.score == null) return null;
@@ -35,18 +35,20 @@ export default function MoveInsight({
 
   const ex = exploration || null;
   const exploringBetterRank = ex && ex.source === 'better' ? ex.altRank : null;
-  const linePlies = ex ? ex.lineSans : (move.bestLine || []);
-  const exploringLineIdx = ex ? ex.pos - 1 : null;
+  const linePlies = move.bestLine || [];
+  const exploringLineIdx = ex && ex.source === 'line' ? ex.pos - 1 : null;
+  const branchPlies = (ex && ex.source === 'better') ? ex.lineSans : [];
+  const branchActiveIdx = (ex && ex.source === 'better') ? ex.pos - 1 : null;
 
   const showStronger = stronger.length > 0;
-  const showLine = !!(linePlies.length > 0 && (
-    (ex && ex.source === 'line') ||
-    (ex && ex.source === 'better' && linePlies.length > 1) ||
-    (!ex && rank !== 1 && move.bestLine && move.bestLine.length > 0)
-  ));
+  const showLine = linePlies.length > 0 && rank !== 1;
+  const showBranch = branchPlies.length > 1;
   const showReason = !!(move.explanations && move.explanations.length > 0);
   const showTopChoice = rank === 1 && !showReason;
   const showContinue = !!ex && !!onContinueAnalysis;
+  const continueInLine = showContinue && ex.source === 'line' && showLine;
+  const continueInBranch = showContinue && ex.source === 'better' && showBranch;
+  const continueStandalone = showContinue && !continueInLine && !continueInBranch;
 
   const headClickable = !!ex && !!onSelectAnchor;
 
@@ -106,7 +108,7 @@ export default function MoveInsight({
               </span>
             );
           })}
-          {showContinue && (
+          {continueInLine && (
             <button
               type="button"
               className={styles.continueBtn}
@@ -120,7 +122,38 @@ export default function MoveInsight({
         </div>
       )}
 
-      {!showLine && showContinue && (
+      {showBranch && (
+        <div className={styles.row}>
+          <span className={styles.label}>Branch:</span>
+          {branchPlies.map((san, i) => {
+            const c = i % 2 === 0 ? moveColor : otherColor(moveColor);
+            const active = branchActiveIdx === i;
+            return (
+              <span
+                key={i}
+                className={`${styles.bundle} ${active ? styles.bundleActive : ''}`}
+                onClick={() => onSelectBranchMove && onSelectBranchMove(i)}
+              >
+                <PieceIcon type={pieceFromSan(san)} color={c} />
+                <span className={styles.sanText}>{san}</span>
+              </span>
+            );
+          })}
+          {continueInBranch && (
+            <button
+              type="button"
+              className={styles.continueBtn}
+              onClick={onContinueAnalysis}
+              disabled={continueDisabled}
+              title="Extend the explored branch with engine analysis"
+            >
+              {continueBusy ? 'Analyzing…' : 'Continue analysis'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {continueStandalone && (
         <div className={styles.row}>
           <button
             type="button"

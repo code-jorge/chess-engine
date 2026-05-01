@@ -94,6 +94,18 @@ export default function GamePage() {
     if (!alt) return;
     const baseIdx = (game.exploration ? game.exploration.baseIdx + 1 : game.previewIdx) - 1;
     if (baseIdx < 0) return;
+    const move = game.moveLog[baseIdx];
+
+    // The engine's top alt is also the first ply of the Line; treat the click
+    // as if the user had clicked the Line so they can keep walking forward.
+    if (move && move.bestLine && move.bestLine.length > 0 && alt.san === move.bestLine[0]) {
+      const r = game.enterExploration({
+        baseIdx, lineSans: move.bestLine, pos: 1, source: 'line',
+      });
+      if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+      return;
+    }
+
     const r = game.enterExploration({
       baseIdx, lineSans: [alt.san], pos: 1,
       source: 'better', altRank: alt.rank,
@@ -102,29 +114,32 @@ export default function GamePage() {
   }, [game, audio]);
 
   const onSelectLineMove = useCallback((lineIdx) => {
-    if (game.exploration) {
-      const r = game.enterExploration({
-        baseIdx: game.exploration.baseIdx,
-        lineSans: game.exploration.lineSans,
-        pos: lineIdx + 1,
-        source: game.exploration.source,
-        altRank: game.exploration.altRank,
-      });
-      if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
-      return;
-    }
-    if (game.previewIdx == null) return;
-    const move = game.moveLog[game.previewIdx - 1];
+    const baseIdx = game.exploration
+      ? game.exploration.baseIdx
+      : (game.previewIdx != null ? game.previewIdx - 1 : null);
+    if (baseIdx == null || baseIdx < 0) return;
+    const move = game.moveLog[baseIdx];
     if (!move || !move.bestLine || move.bestLine.length === 0) return;
     const r = game.enterExploration({
-      baseIdx: game.previewIdx - 1, lineSans: move.bestLine, pos: lineIdx + 1,
+      baseIdx, lineSans: move.bestLine, pos: lineIdx + 1,
       source: 'line',
     });
     if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
   }, [game, audio]);
 
+  const onSelectBranchMove = useCallback((branchIdx) => {
+    const ex = game.exploration;
+    if (!ex || ex.source !== 'better') return;
+    const r = game.enterExploration({
+      baseIdx: ex.baseIdx, lineSans: ex.lineSans, pos: branchIdx + 1,
+      source: 'better', altRank: ex.altRank,
+    });
+    if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+  }, [game, audio]);
+
   const onContinueAnalysis = useCallback(async () => {
-    if (!game.exploration || extending || review.inProgress) return;
+    const ex = game.exploration;
+    if (!ex || extending || review.inProgress) return;
     setExtending(true);
     try {
       const ready = await analysisEngine.waitReady(5000);
@@ -134,7 +149,18 @@ export default function GamePage() {
       const pv = result.pvLines[0];
       if (!pv) return;
       const sans = pvToSanList(fen, pv.line || [pv.move], 8);
-      if (sans.length > 0) game.extendExploration(sans);
+      if (sans.length === 0) return;
+      game.extendExploration(sans);
+      // Keep the displayed Line in sync when extending a 'line' exploration
+      // so the analysis row grows along with the explored line.
+      if (ex.source === 'line') {
+        const m = game.moveLog[ex.baseIdx];
+        if (m) {
+          game.updateAnalysis(ex.baseIdx, {
+            bestLine: [...(m.bestLine || []), ...sans],
+          });
+        }
+      }
     } catch (_) {
       // Silent failure: button remains usable for retry.
     } finally {
@@ -223,6 +249,7 @@ export default function GamePage() {
               exploration={game.exploration}
               onSelectAlt={onSelectAlt}
               onSelectLineMove={onSelectLineMove}
+              onSelectBranchMove={onSelectBranchMove}
               onSelectAnchor={() => insightIdx != null && enterPreview(insightIdx)}
               onContinueAnalysis={onContinueAnalysis}
               continueDisabled={extending || review.inProgress}
