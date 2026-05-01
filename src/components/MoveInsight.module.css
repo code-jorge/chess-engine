@@ -113,3 +113,25 @@
 .scoreInacc   { background: var(--score-inacc); }
 .scoreMistake { background: var(--score-mistake); }
 .scoreBlunder { background: var(--score-blunder); color: #fff; }
+
+.continueBtn {
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 10px;
+  margin-left: auto;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
+}
+.continueBtn:hover:not(:disabled) {
+  background: rgba(74, 144, 226, 0.18);
+  border-color: rgba(74, 144, 226, 0.6);
+}
+.continueBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

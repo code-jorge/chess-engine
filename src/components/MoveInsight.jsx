@@ -22,6 +22,7 @@ function otherColor(c) { return c === 'w' ? 'b' : 'w'; }
 export default function MoveInsight({
   move, humanColor, exploration,
   onSelectAlt, onSelectLineMove, onSelectAnchor,
+  onContinueAnalysis, continueDisabled, continueBusy,
 }) {
   if (!move || move.color !== humanColor || move.score == null) return null;
 
@@ -32,14 +33,21 @@ export default function MoveInsight({
     (a) => rank == null ? false : Number(a.rank) < rank,
   );
 
-  const showStronger = stronger.length > 0;
-  const showLine = !!(rank !== 1 && move.bestLine && move.bestLine.length > 0);
-  const showReason = !!(move.explanations && move.explanations.length > 0);
-  const showTopChoice = rank === 1 && !showReason;
-
   const ex = exploration || null;
   const exploringBetterRank = ex && ex.source === 'better' ? ex.altRank : null;
-  const exploringLineIdx    = ex && ex.source === 'line'   ? ex.pos - 1 : null;
+  const linePlies = ex ? ex.lineSans : (move.bestLine || []);
+  const exploringLineIdx = ex ? ex.pos - 1 : null;
+
+  const showStronger = stronger.length > 0;
+  const showLine = !!(linePlies.length > 0 && (
+    (ex && ex.source === 'line') ||
+    (ex && ex.source === 'better' && linePlies.length > 1) ||
+    (!ex && rank !== 1 && move.bestLine && move.bestLine.length > 0)
+  ));
+  const showReason = !!(move.explanations && move.explanations.length > 0);
+  const showTopChoice = rank === 1 && !showReason;
+  const showContinue = !!ex && !!onContinueAnalysis;
+
   const headClickable = !!ex && !!onSelectAnchor;
 
   return (
@@ -84,7 +92,7 @@ export default function MoveInsight({
       {showLine && (
         <div className={styles.row}>
           <span className={styles.label}>Line:</span>
-          {move.bestLine.map((san, i) => {
+          {linePlies.map((san, i) => {
             const c = i % 2 === 0 ? moveColor : otherColor(moveColor);
             const active = exploringLineIdx === i;
             return (
@@ -98,6 +106,31 @@ export default function MoveInsight({
               </span>
             );
           })}
+          {showContinue && (
+            <button
+              type="button"
+              className={styles.continueBtn}
+              onClick={onContinueAnalysis}
+              disabled={continueDisabled}
+              title="Extend the explored line with engine analysis"
+            >
+              {continueBusy ? 'Analyzing…' : 'Continue analysis'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!showLine && showContinue && (
+        <div className={styles.row}>
+          <button
+            type="button"
+            className={styles.continueBtn}
+            onClick={onContinueAnalysis}
+            disabled={continueDisabled}
+            title="Extend the explored line with engine analysis"
+          >
+            {continueBusy ? 'Analyzing…' : 'Continue analysis'}
+          </button>
         </div>
       )}
 

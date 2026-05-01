@@ -13,6 +13,8 @@ import { useGameReview } from '../hooks/useGameReview.js';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts.js';
 
 import { collectCaptures, materialValue } from '../utils/chess.js';
+import { pvToSanList } from '../utils/analysis.js';
+import { ANALYSIS_DEPTH } from '../utils/constants.js';
 import { fetchGame } from '../api.js';
 
 import layout from '../components/Layout.module.css';
@@ -51,6 +53,7 @@ export default function GamePage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [analysisStarted, setAnalysisStarted] = useState(false);
+  const [extending, setExtending] = useState(false);
 
   // Load the saved game whenever the route id changes.
   useEffect(() => {
@@ -99,16 +102,45 @@ export default function GamePage() {
   }, [game, audio]);
 
   const onSelectLineMove = useCallback((lineIdx) => {
-    const insightIdx = game.exploration ? game.exploration.baseIdx + 1 : game.previewIdx;
-    if (insightIdx == null) return;
-    const move = game.moveLog[insightIdx - 1];
+    if (game.exploration) {
+      const r = game.enterExploration({
+        baseIdx: game.exploration.baseIdx,
+        lineSans: game.exploration.lineSans,
+        pos: lineIdx + 1,
+        source: game.exploration.source,
+        altRank: game.exploration.altRank,
+      });
+      if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
+      return;
+    }
+    if (game.previewIdx == null) return;
+    const move = game.moveLog[game.previewIdx - 1];
     if (!move || !move.bestLine || move.bestLine.length === 0) return;
     const r = game.enterExploration({
-      baseIdx: insightIdx - 1, lineSans: move.bestLine, pos: lineIdx + 1,
+      baseIdx: game.previewIdx - 1, lineSans: move.bestLine, pos: lineIdx + 1,
       source: 'line',
     });
     if (r && r.isCapture !== undefined) audio.playMoveSound(r.isCapture);
   }, [game, audio]);
+
+  const onContinueAnalysis = useCallback(async () => {
+    if (!game.exploration || extending || review.inProgress) return;
+    setExtending(true);
+    try {
+      const ready = await analysisEngine.waitReady(5000);
+      if (ready !== true) return;
+      const fen = game.view.fen();
+      const result = await analysisEngine.analyzeMultiPv(fen, ANALYSIS_DEPTH, 1);
+      const pv = result.pvLines[0];
+      if (!pv) return;
+      const sans = pvToSanList(fen, pv.line || [pv.move], 8);
+      if (sans.length > 0) game.extendExploration(sans);
+    } catch (_) {
+      // Silent failure: button remains usable for retry.
+    } finally {
+      setExtending(false);
+    }
+  }, [game, analysisEngine, extending, review.inProgress]);
 
   const navNext = useCallback(() => {
     if (game.exploration) {
@@ -192,6 +224,9 @@ export default function GamePage() {
               onSelectAlt={onSelectAlt}
               onSelectLineMove={onSelectLineMove}
               onSelectAnchor={() => insightIdx != null && enterPreview(insightIdx)}
+              onContinueAnalysis={onContinueAnalysis}
+              continueDisabled={extending || review.inProgress}
+              continueBusy={extending}
             />
           )}
         </div>

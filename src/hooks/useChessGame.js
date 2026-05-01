@@ -200,6 +200,23 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     });
   }, [state.exploration, enterExploration]);
 
+  const extendExploration = useCallback((extraSans) => {
+    if (!Array.isArray(extraSans) || extraSans.length === 0) return false;
+    let extended = false;
+    setState(s => {
+      if (!s.exploration) return s;
+      extended = true;
+      return {
+        ...s,
+        exploration: {
+          ...s.exploration,
+          lineSans: [...s.exploration.lineSans, ...extraSans],
+        },
+      };
+    });
+    return extended;
+  }, []);
+
   const previewNext = useCallback(() => {
     if (state.previewIdx === null) return;
     return enterPreview(state.previewIdx + 1);
@@ -351,6 +368,7 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     enterExploration,
     explorationNext,
     explorationPrev,
+    extendExploration,
     newGame,
     loadGame,
     undoLast,
@@ -363,7 +381,7 @@ export function useChessGame({ initialHumanColor = 'w', initialDifficulty = 1200
     setSelectedSquare, setThinking, setPendingPromotion,
     attemptMove, completePromotion, applyEngineMove,
     enterPreview, exitPreview, previewNext, previewPrev,
-    enterExploration, explorationNext, explorationPrev,
+    enterExploration, explorationNext, explorationPrev, extendExploration,
     newGame, loadGame, undoLast, surrender, updateAnalysis, gameResult,
   ]);
 }
