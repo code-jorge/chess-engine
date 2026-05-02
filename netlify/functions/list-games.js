@@ -1,10 +1,11 @@
-import { db } from './_db.js';
+import { getDatabase } from '@netlify/database';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
 export default async (req) => {
   try {
+    const db = getDatabase();
     const url = new URL(req.url);
     const id = url.searchParams.get('id');
 

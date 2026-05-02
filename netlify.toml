@@ -6,8 +6,6 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# SPA fallback — client-side routes (e.g. /history, /games/123) all serve
-# index.html. Function paths under /api/* take precedence over this rule.
 [[redirects]]
   from = "/*"
   to = "/index.html"

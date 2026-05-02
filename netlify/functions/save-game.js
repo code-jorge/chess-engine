@@ -1,7 +1,8 @@
-import { db } from './_db.js';
+import { getDatabase } from '@netlify/database';
 
 export default async (req) => {
   try {
+    const db = getDatabase();
     const body = await req.json();
     const {
       playedAt, humanColor, result, winnerColor,
